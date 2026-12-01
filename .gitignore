@@ -8,3 +8,5 @@ data/
 .DS_Store
 sample_resumes/
 Take Home Assignment*.pdf
+node_modules/
+frontend/dist/

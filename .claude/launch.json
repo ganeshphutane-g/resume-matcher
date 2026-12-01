@@ -2,9 +2,15 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "resume-matcher-api",
+      "name": "resume-matcher",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "uvicorn", "app.main:app", "--port", "8000"],
+      "runtimeArgs": ["run", "uvicorn", "backend.main:app", "--port", "8000"],
+      "port": 8000
+    },
+    {
+      "name": "resume-matcher-offline",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "env", "AI_PROVIDER=fake", "uvicorn", "backend.main:app", "--port", "8000"],
       "port": 8000
     }
   ]
