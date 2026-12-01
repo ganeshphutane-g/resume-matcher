@@ -1,0 +1,1814 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resume Matcher Design</title><style>
+:root{color-scheme:light}
+body{font:16px/1.6 -apple-system,'Segoe UI',Helvetica,Arial,sans-serif;max-width:1200px;margin:0 auto;padding:24px 16px 80px;background:#fff;color:#111827}
+h1{font-size:30px;margin:8px 0 16px}h2{font-size:23px;margin:48px 0 12px;padding-bottom:6px;border-bottom:2px solid #E5E7EB}
+h3{font-size:18px;margin:32px 0 8px}h4{font-size:16px;margin:24px 0 6px}
+.tw{overflow-x:auto}table{border-collapse:collapse;margin:12px 0;font-size:14.5px}
+td,th{border:1px solid #D1D5DB;padding:7px 10px;vertical-align:top;text-align:left}th{background:#F3F4F6}
+pre{background:#F6F8FA;border:1px solid #E5E7EB;border-radius:8px;padding:12px;overflow:auto;font-size:13px;line-height:1.45}
+code{font-size:13px;background:#F3F4F6;padding:1px 4px;border-radius:4px}pre code{background:none;padding:0}
+figure.dg{margin:18px 0;padding:8px;border:1px solid #E5E7EB;border-radius:12px;overflow-x:auto;background:#fff}
+figure.dg svg{display:block;width:100%;min-width:900px;height:auto}
+hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
+</style></head><body><h1>Resume Matcher: simple design</h1>
+<p>A recruiter uploads resumes, pastes a job description (JD), and gets a ranked shortlist of their own candidates, with the reason for every score. Many companies use the same app, and no company can see another's data.</p>
+<p>This document explains the whole design in plain language. Each section ends with <strong>"Say it in one line"</strong> for the interview.</p>
+<hr />
+<h2>1. The problem in one paragraph</h2>
+<p>Recruiters keep hundreds or thousands of resumes in folders, uploads and ATS exports. Reading them all for every new job takes hours. Resume Matcher reads each resume <strong>once</strong>, remembers what it learned, and for each job shows the best matches in minutes. It also shows <strong>why</strong> each candidate got their score, and the recruiter can disagree.</p>
+<p><strong>Who uses it</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Person</th>
+<th>What they do</th>
+<th>Logs in?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Recruiter</td>
+<td>Uploads resumes, pastes JDs, runs searches, changes scores, shortlists</td>
+<td>Yes (with the org's key; real login is out of scope)</td>
+</tr>
+<tr>
+<td>Hiring manager</td>
+<td>Opens a link and sees the shortlist</td>
+<td>No, read-only link</td>
+</tr>
+<tr>
+<td>Buyer (company owner / HR head)</td>
+<td>Pays per recruiter seat</td>
+<td>Doesn't use the screens</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>Say it in one line:</strong> "Read every resume once, then match any job against what we learned, and show the evidence."</p>
+</blockquote>
+<hr />
+<h2>2. Architecture (the big picture)</h2>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 452" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="452" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">1. Architecture: the parts and who talks to whom</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Person</text>
+<rect x="108.4" y="45" width="18" height="18" rx="4" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<text x="133.4" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">React app</text>
+<rect x="215.0" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="240.0" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="358.6" y="45" width="18" height="18" rx="4" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="383.6" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Background Worker</text>
+<rect x="524.4000000000001" y="45" width="18" height="18" rx="4" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="549.4000000000001" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">AI (Gemini)</text>
+<rect x="645.8000000000001" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="670.8000000000001" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="110" width="170" height="80" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="38" y="136" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Recruiter</text>
+<text x="38" y="156" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Logs in with the org's key</text>
+<rect x="24" y="300" width="170" height="80" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="38" y="326" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Hiring manager</text>
+<text x="38" y="346" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Opens a share link</text>
+<rect x="254" y="150" width="190" height="190" rx="10" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<text x="268" y="176" font-size="14" font-weight="700" fill="#111827" text-anchor="start">React app</text>
+<text x="268" y="196" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Web pages in the</text>
+<text x="268" y="211" font-size="12" font-weight="400" fill="#374151" text-anchor="start">browser:</text>
+<text x="268" y="226" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Library, Roles, Results,</text>
+<text x="268" y="241" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Shared view</text>
+<polyline points="194,150 251,150" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="194,340 251,340" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="514" y="96" width="300" height="330" rx="10" fill="#FFFFFF" stroke="#4B5563" stroke-width="2"/>
+<text x="530" y="120" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Backend (Python, FastAPI)</text>
+<text x="530" y="138" font-size="12" font-weight="400" fill="#4B5563" text-anchor="start">one program, started with one command</text>
+<rect x="532" y="154" width="264" height="104" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="546" y="180" font-size="14" font-weight="700" fill="#111827" text-anchor="start">API</text>
+<text x="546" y="200" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Answers the React app.</text>
+<text x="546" y="215" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Saves uploads, runs filters and</text>
+<text x="546" y="230" font-size="12" font-weight="400" fill="#374151" text-anchor="start">semantic search.</text>
+<rect x="532" y="300" width="264" height="108" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="546" y="326" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Background worker</text>
+<text x="546" y="346" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Takes the next waiting job: read a</text>
+<text x="546" y="361" font-size="12" font-weight="400" fill="#374151" text-anchor="start">resume, or score a candidate.</text>
+<polyline points="444,206 529,206" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<text x="486.5" y="199.0" font-size="11.5" font-weight="600" fill="#4B5563" text-anchor="middle">HTTP</text>
+<polyline points="664,258 664,297" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<text x="592.0" y="283.5" font-size="11.5" font-weight="600" fill="#4B5563" text-anchor="middle">jobs (status = queued)</text>
+<rect x="884" y="100" width="250" height="92" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="898" y="126" font-size="14" font-weight="700" fill="#111827" text-anchor="start">PostgreSQL + pgvector</text>
+<text x="898" y="146" font-size="12" font-weight="400" fill="#374151" text-anchor="start">All records, the job status, and</text>
+<text x="898" y="161" font-size="12" font-weight="400" fill="#374151" text-anchor="start">the resume vectors. org_id on</text>
+<text x="898" y="176" font-size="12" font-weight="400" fill="#374151" text-anchor="start">every row.</text>
+<rect x="884" y="222" width="250" height="82" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="898" y="248" font-size="14" font-weight="700" fill="#111827" text-anchor="start">uploads/ folder</text>
+<text x="898" y="268" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Original files, encrypted. One</text>
+<text x="898" y="283" font-size="12" font-weight="400" fill="#374151" text-anchor="start">folder per org.</text>
+<rect x="884" y="334" width="250" height="92" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="898" y="360" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Gemini API</text>
+<text x="898" y="380" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Flash-Lite (reads text, returns</text>
+<text x="898" y="395" font-size="12" font-weight="400" fill="#374151" text-anchor="start">JSON) + embedding model (text to</text>
+<text x="898" y="410" font-size="12" font-weight="400" fill="#374151" text-anchor="start">numbers).</text>
+<polyline points="814,262 850,262" fill="none" stroke="#374151" stroke-width="2"/>
+<polyline points="850,146 850,380" fill="none" stroke="#374151" stroke-width="2"/>
+<polyline points="850,146 881,146" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="850,263 881,263" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="850,380 881,380" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+</svg>
+</figure>
+<p>There are only <strong>five parts</strong>:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Part</th>
+<th>What it is</th>
+<th>Its job</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>React app</strong></td>
+<td>The web pages in the browser</td>
+<td>Library, Roles, Results, Shared view</td>
+</tr>
+<tr>
+<td><strong>API</strong></td>
+<td>Python + FastAPI</td>
+<td>Answers the React app: saves uploads, runs filters and semantic search, returns results</td>
+</tr>
+<tr>
+<td><strong>Background worker</strong></td>
+<td>Same Python program, running in the background</td>
+<td>Does the slow work: reads resumes and scores candidates, one job at a time</td>
+</tr>
+<tr>
+<td><strong>PostgreSQL + pgvector</strong></td>
+<td>The database</td>
+<td>Stores everything, including the resume vectors and the job status</td>
+</tr>
+<tr>
+<td><strong>Gemini API</strong></td>
+<td>Google's AI, reached over the internet</td>
+<td>Reads text and returns JSON; turns text into vectors</td>
+</tr>
+</tbody>
+</table></div>
+<p>Why the API and the worker are separate: AI calls take seconds. If the API waited for them, the page would freeze. So the API <strong>writes a job down</strong> (status = <code>queued</code>) and answers at once, and the worker picks it up.</p>
+<blockquote>
+<p><strong>Say it in one line:</strong> "The page never waits for the AI: the API records the job, a background worker does it, and the page shows results as they finish."</p>
+</blockquote>
+<hr />
+<h2>3. Tech stack, and why</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Choice</th>
+<th>Why this</th>
+<th>Why not the others</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Frontend</td>
+<td><strong>React (with Vite)</strong></td>
+<td>Most common UI library; Vite starts a React project in seconds</td>
+<td>Angular is heavier; plain HTML gets messy with live-updating results</td>
+</tr>
+<tr>
+<td>Backend</td>
+<td><strong>Python + FastAPI</strong></td>
+<td>Short, readable code; automatic API docs page at <code>/docs</code>; best libraries for PDF, DOCX and AI</td>
+<td>Node works too, but Python is stronger for text processing; Django is bigger than we need</td>
+</tr>
+<tr>
+<td>Database</td>
+<td><strong>PostgreSQL + pgvector</strong></td>
+<td>One database for normal data <strong>and</strong> vectors; reliable; free</td>
+<td>A separate vector database (Pinecone, Weaviate) means a second system to secure and keep in sync</td>
+</tr>
+<tr>
+<td>Background jobs</td>
+<td><strong>A <code>status</code> column in the database + a worker loop</strong></td>
+<td>No extra software; a job and its result are saved together</td>
+<td>Redis / RabbitMQ / Celery are extra systems we don't need at this size (see section 12)</td>
+</tr>
+<tr>
+<td>File reading</td>
+<td><strong>pypdf, python-docx</strong></td>
+<td>Free, standard</td>
+<td>Paid parsing services cost money per page</td>
+</tr>
+<tr>
+<td>Encryption</td>
+<td><strong>cryptography (Fernet)</strong></td>
+<td>One line to encrypt, one to decrypt; AES with a tamper check</td>
+<td>Writing our own encryption is never a good idea</td>
+</tr>
+<tr>
+<td>AI</td>
+<td><strong>Google Gemini API</strong></td>
+<td>One key gives both models we need (section 4)</td>
+<td>See section 4</td>
+</tr>
+<tr>
+<td>Tests</td>
+<td><strong>pytest</strong></td>
+<td>Standard, simple</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>Say it in one line:</strong> "Four well-known tools: React, FastAPI, Postgres with pgvector, and one AI provider. Nothing that a single developer can't run and explain."</p>
+</blockquote>
+<hr />
+<h2>4. The AI: which models, and why</h2>
+<h3>Two different models, one provider</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Kind</th>
+<th>What we use it for</th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Gemini 2.5 Flash-Lite</strong></td>
+<td>LLM (reads and writes text)</td>
+<td>1. Resume → profile JSON  2. JD → criteria JSON  3. Judge a candidate against the criteria</td>
+<td>1 per resume, 1 per JD, 1 per candidate per search</td>
+</tr>
+<tr>
+<td><strong>gemini-embedding-001</strong></td>
+<td>Embedding model (text → numbers)</td>
+<td>Turns a resume summary or a job into 768 numbers for semantic search</td>
+<td>1 per resume, 1 per search</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Does the LLM also make the embeddings?</strong> No. An LLM produces text. An embedding model produces a list of numbers that captures meaning. They are different models. Google offers both through <strong>the same API key</strong>, so it is still one account and one bill.</p>
+<h3>Why Gemini Flash-Lite</h3>
+<ul>
+<li><strong>Cheap:</strong> $0.10 per 1 million input tokens, $0.40 per 1 million output tokens (paid tier). There is also a free tier.</li>
+<li><strong>Fast,</strong> and it can be told to <strong>answer only in JSON</strong>, which our code can check.</li>
+<li><strong>Has an embedding model on the same key.</strong> (Groq, for example, has no embedding model.)</li>
+</ul>
+<h3>Why not the others</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Why not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPT-4o, Claude, Gemini Pro</td>
+<td>Better at deep reasoning, but 10–30× the price. Filling a small JSON form doesn't need that.</td>
+</tr>
+<tr>
+<td>Groq (free, fast)</td>
+<td>No embedding model, so we would need a second provider.</td>
+</tr>
+<tr>
+<td>Run an open model ourselves (Llama, Qwen)</td>
+<td>Needs a GPU server that costs money every hour, even when nobody searches.</td>
+</tr>
+<tr>
+<td>No AI at all (keywords only)</td>
+<td>Free, but misses meaning ("led a team of 4" = mentoring) and can't judge or quote evidence.</td>
+</tr>
+</tbody>
+</table></div>
+<h3>What "slow, rate-limited, paid per token" means for us</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>The brief says</th>
+<th>Meaning</th>
+<th>What we do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Slow</td>
+<td>One call takes 1–5 seconds</td>
+<td>Calls happen in the background worker; the page shows results as they arrive</td>
+</tr>
+<tr>
+<td>Rate-limited</td>
+<td>Google allows only so many calls per minute and per day</td>
+<td>If Google says "too many requests", the worker waits and tries again</td>
+</tr>
+<tr>
+<td>Paid per token</td>
+<td>We pay for every token we send and receive</td>
+<td>Short prompts, small JSON answers, and every answer is saved so it is never paid for twice</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>Say it in one line:</strong> "One cheap, fast model for reading and judging, one embedding model for meaning-based search, same provider, same key."</p>
+</blockquote>
+<hr />
+<h2>5. Tokens and cost</h2>
+<h3>What a token is</h3>
+<p>A token is a small piece of text, about <strong>4 characters or ¾ of a word</strong>. A two-page resume is about 700 words, which is about <strong>1,000 tokens</strong>. <strong>Input tokens</strong> are what we send (instructions + resume). <strong>Output tokens</strong> are what the model writes back (the JSON). Output costs 4× more, so we keep answers short.</p>
+<h3>Tokens per AI call (estimated)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Input tokens</th>
+<th>Output tokens</th>
+<th>Cost per call</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Resume → profile</td>
+<td>~1,400 (300 instructions + ~1,100 resume)</td>
+<td>~250</td>
+<td>$0.00024</td>
+</tr>
+<tr>
+<td>Resume summary → vector</td>
+<td>~150</td>
+<td>—</td>
+<td>$0.00002</td>
+</tr>
+<tr>
+<td>JD → criteria</td>
+<td>~900</td>
+<td>~200</td>
+<td>$0.00017</td>
+</tr>
+<tr>
+<td>Judge one candidate</td>
+<td>~1,600 (instructions + criteria + resume)</td>
+<td>~450</td>
+<td>$0.00034</td>
+</tr>
+</tbody>
+</table></div>
+<p>Prices used: Flash-Lite $0.10 in / $0.40 out per 1M tokens; embeddings $0.15 per 1M tokens. ₹ at about ₹85 per $.</p>
+<h3>What that means in money</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Import 1 resume</td>
+<td>≈ $0.00026 (≈ ₹0.02)</td>
+</tr>
+<tr>
+<td>Import 1,000 resumes</td>
+<td>≈ $0.26 (≈ ₹22)</td>
+</tr>
+<tr>
+<td>One new search, checking 50 candidates</td>
+<td>≈ $0.017 (≈ ₹1.50)</td>
+</tr>
+<tr>
+<td>Same search again, nothing changed</td>
+<td><strong>$0</strong> (all answers reused)</td>
+</tr>
+<tr>
+<td>Same search after 5 new resumes arrived</td>
+<td>≈ $0.002 (only the 5 new ones)</td>
+</tr>
+<tr>
+<td>One recruiter, 10 new searches a day, 22 days</td>
+<td>≈ $3.70 a month (≈ ₹320)</td>
+</tr>
+</tbody>
+</table></div>
+<p>If a seat sells for, say, ₹2,500 a month, AI costs about 13% of it in a heavy month, less with re-runs. On the free tier it costs nothing until the daily limit.</p>
+<p><strong>How we keep it predictable:</strong>
+1. X (candidates checked per search) is capped at 50.
+2. Every answer is saved and reused.
+3. Each org has a daily limit on AI calls. Past it, new jobs wait until tomorrow and the recruiter is told.
+4. Every call records its real token count, so each search shows its actual cost.</p>
+<p>These are estimates. The app shows the real numbers after each search.</p>
+<blockquote>
+<p><strong>Say it in one line:</strong> "About ₹1.50 for a new search of 50, nothing for a repeat, and a hard daily cap per company."</p>
+</blockquote>
+<hr />
+<h2>6. Data model</h2>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 612" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="612" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">2. Data model: every table has org_id, so each company only sees its own rows</text>
+<rect x="24" y="70" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="38" y="94" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">orgs</text>
+<rect x="24" y="106" width="262" height="84" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="38" y="130" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">id</text>
+<text x="38" y="150" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">name</text>
+<text x="38" y="170" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">api_key_hash</text>
+<rect x="310" y="70" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="324" y="94" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">resumes</text>
+<rect x="310" y="106" width="262" height="184" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="324" y="130" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">id, org_id</text>
+<text x="324" y="150" font-size="12.5" font-weight="700" fill="#B42318" text-anchor="start">status (the queue pointer)</text>
+<text x="324" y="170" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">file_hash, text_hash</text>
+<text x="324" y="190" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">contact_encrypted</text>
+<text x="324" y="210" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">text_redacted</text>
+<text x="324" y="230" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">profile (JSON)</text>
+<text x="324" y="250" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">embedding (768 numbers)</text>
+<text x="324" y="270" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">total_years, location</text>
+<rect x="596" y="70" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="610" y="94" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">roles</text>
+<rect x="596" y="106" width="262" height="104" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="610" y="130" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">id, org_id</text>
+<text x="610" y="150" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">title, jd_text</text>
+<text x="610" y="170" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">criteria (JSON)</text>
+<text x="610" y="190" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">criteria_version</text>
+<rect x="882" y="70" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="896" y="94" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">runs</text>
+<rect x="882" y="106" width="262" height="104" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="896" y="130" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">id, org_id, role_id</text>
+<text x="896" y="150" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">criteria (copy)</text>
+<text x="896" y="170" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">criteria_hash</text>
+<text x="896" y="190" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">top_x, top_y, status</text>
+<rect x="24" y="320" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="38" y="344" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">results</text>
+<rect x="24" y="356" width="262" height="124" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="38" y="380" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">id, org_id, run_id</text>
+<text x="38" y="400" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">resume_id</text>
+<text x="38" y="420" font-size="12.5" font-weight="700" fill="#B42318" text-anchor="start">status (the queue pointer)</text>
+<text x="38" y="440" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">score, rank, is_new</text>
+<text x="38" y="460" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">evidence (JSON)</text>
+<rect x="310" y="320" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="324" y="344" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">shortlist + overrides</text>
+<rect x="310" y="356" width="262" height="84" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="324" y="380" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">org_id, role_id</text>
+<text x="324" y="400" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">resume_id</text>
+<text x="324" y="420" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">override: criterion, score, note</text>
+<rect x="596" y="320" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="610" y="344" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">share_links</text>
+<rect x="596" y="356" width="262" height="84" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="610" y="380" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">org_id, role_id</text>
+<text x="610" y="400" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">token_hash</text>
+<text x="610" y="420" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">expires_at</text>
+<rect x="882" y="320" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="896" y="344" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">audit_log</text>
+<rect x="882" y="356" width="262" height="84" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="896" y="380" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">org_id, actor</text>
+<text x="896" y="400" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">action, target</text>
+<text x="896" y="420" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">at (time)</text>
+<text x="24" y="586" font-size="12.5" font-weight="400" fill="#374151" text-anchor="start">Bold = org_id (who owns the row). Red = the status column the background worker reads to find the next job.</text>
+</svg>
+</figure>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>One row is</th>
+<th>Key columns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>orgs</code></td>
+<td>One customer company</td>
+<td>name, api_key_hash</td>
+</tr>
+<tr>
+<td><code>resumes</code></td>
+<td>One uploaded file / candidate</td>
+<td>status, file_hash, text_hash, contact_encrypted, text_redacted, profile, embedding, total_years, location, company_types, batch</td>
+</tr>
+<tr>
+<td><code>roles</code></td>
+<td>One job</td>
+<td>title, jd_text, criteria, criteria_version</td>
+</tr>
+<tr>
+<td><code>runs</code></td>
+<td>One search</td>
+<td>role, copy of the criteria used, criteria_hash, top_x, top_y, status, cost</td>
+</tr>
+<tr>
+<td><code>results</code></td>
+<td>One candidate in one search</td>
+<td>status, score, rank, is_new, evidence per criterion</td>
+</tr>
+<tr>
+<td><code>overrides</code></td>
+<td>A recruiter's changed score</td>
+<td>role, resume, criterion, score, note</td>
+</tr>
+<tr>
+<td><code>shortlist</code></td>
+<td>A starred candidate for a role</td>
+<td>role, resume</td>
+</tr>
+<tr>
+<td><code>share_links</code></td>
+<td>A link for the hiring manager</td>
+<td>role, token_hash, expires_at</td>
+</tr>
+<tr>
+<td><code>audit_log</code></td>
+<td>Who did what, when</td>
+<td>actor, action, target, time</td>
+</tr>
+<tr>
+<td><code>erased</code></td>
+<td>Fingerprint of a deleted person's email</td>
+<td>email_hash</td>
+</tr>
+<tr>
+<td><code>usage</code></td>
+<td>AI calls and tokens per org per day</td>
+<td>calls, tokens_in, tokens_out</td>
+</tr>
+</tbody>
+</table></div>
+<h3>How companies are kept apart (org_id)</h3>
+<ul>
+<li><strong>Every table has <code>org_id</code>.</strong> Every row belongs to exactly one company.</li>
+<li><strong>The org comes from the key, never from the page.</strong> Each request carries the org's API key. The backend looks up which org that is, and the React app can't choose another org's id.</li>
+<li><strong>Every query goes through one helper that adds <code>WHERE org_id = …</code>.</strong> The query helper refuses to run without an org.</li>
+<li><strong>A test proves it:</strong> it creates data for Org A, then reads every table as Org B and expects nothing.</li>
+<li><strong>Files are kept apart too:</strong> they sit in <code>uploads/&lt;org_id&gt;/</code>.</li>
+</ul>
+<blockquote>
+<p><strong>Say it in one line:</strong> "Every row carries org_id, the org comes from the key and never from the browser, and a test checks that Org B sees nothing of Org A."</p>
+</blockquote>
+<hr />
+<h2>7. Flow A: uploading resumes and validating them</h2>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 679" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="679" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">3. Upload a resume: checks before it is accepted</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Person</text>
+<rect x="108.4" y="45" width="18" height="18" rx="4" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<text x="133.4" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">React app</text>
+<rect x="215.0" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="240.0" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="358.6" y="45" width="18" height="18" rx="4" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="383.6" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Background Worker</text>
+<rect x="524.4000000000001" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="549.4000000000001" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="150" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="157.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">In the</text>
+<text x="85.0" y="174.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">browser</text>
+<polyline points="146,161.0 177,161.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="150" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Choose files or a</text>
+<text x="194" y="158" font-size="14" font-weight="700" fill="#111827" text-anchor="start">folder</text>
+<text x="194" y="180" font-size="12" font-weight="400" fill="#374151" text-anchor="start">PDF or DOCX.</text>
+<polyline points="394,161.0 425,161.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="150" rx="10" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#C26A10"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#C26A10" text-anchor="start">REACT APP</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Check 1: type and size</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Only .pdf / .docx, at most 5</text>
+<text x="442" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">MB, not empty.</text>
+<text x="442" y="200" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">Wrong? Shown as rejected. Never</text>
+<text x="442" y="214" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">sent.</text>
+<rect x="24" y="276" width="122" height="154" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="358.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">On upload</text>
+<polyline points="85.0,236 85.0,273" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,353.0 177,353.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="276" width="214" height="154" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="202" cy="298" r="12.5" fill="#4B5563"/>
+<text x="202" y="302.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="222" y="302" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="194" y="330" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Check 2: same checks</text>
+<text x="194" y="348" font-size="14" font-weight="700" fill="#111827" text-anchor="start">again</text>
+<text x="194" y="370" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Never trust the browser alone.</text>
+<polyline points="394,353.0 425,353.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="276" width="214" height="154" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="450" cy="298" r="12.5" fill="#4B5563"/>
+<text x="450" y="302.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="470" y="302" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="442" y="330" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Check 3: is the file</text>
+<text x="442" y="348" font-size="14" font-weight="700" fill="#111827" text-anchor="start">really PDF / DOCX?</text>
+<text x="442" y="370" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Looks at the first bytes of</text>
+<text x="442" y="385" font-size="12" font-weight="400" fill="#374151" text-anchor="start">the file.</text>
+<text x="442" y="408" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">A renamed .exe is rejected.</text>
+<polyline points="642,353.0 673,353.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="276" width="214" height="154" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="698" cy="298" r="12.5" fill="#4B5563"/>
+<text x="698" y="302.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="718" y="302" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="690" y="330" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Check 4: exact copy?</text>
+<text x="690" y="352" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Fingerprint (SHA-256) of the</text>
+<text x="690" y="367" font-size="12" font-weight="400" fill="#374151" text-anchor="start">bytes.</text>
+<text x="690" y="390" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">Already uploaded? Marked</text>
+<text x="690" y="404" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">duplicate.</text>
+<polyline points="890,353.0 921,353.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="924" y="276" width="214" height="154" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="946" cy="298" r="12.5" fill="#23794A"/>
+<text x="946" y="302.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="966" y="302" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="938" y="330" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Save, encrypted</text>
+<text x="938" y="352" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Status = queued. The page gets</text>
+<text x="938" y="367" font-size="12" font-weight="400" fill="#374151" text-anchor="start">an answer at once.</text>
+<rect x="24" y="470" width="122" height="183" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="558.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">In the</text>
+<text x="85.0" y="575.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">background</text>
+<polyline points="85.0,430 85.0,467" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,561.5 177,561.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="470" width="214" height="183" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="202" cy="492" r="12.5" fill="#B42318"/>
+<text x="202" y="496.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="222" y="496" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="194" y="524" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Check 5: can we read</text>
+<text x="194" y="542" font-size="14" font-weight="700" fill="#111827" text-anchor="start">text?</text>
+<text x="194" y="564" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Corrupt or locked file =</text>
+<text x="194" y="579" font-size="12" font-weight="400" fill="#374151" text-anchor="start">failed. Under 200 letters =</text>
+<text x="194" y="594" font-size="12" font-weight="400" fill="#374151" text-anchor="start">needs OCR (scanned).</text>
+<polyline points="394,561.5 425,561.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="470" width="214" height="183" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="450" cy="492" r="12.5" fill="#B42318"/>
+<text x="450" y="496.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">8</text>
+<text x="470" y="496" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="442" y="524" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Check 6: is it a</text>
+<text x="442" y="542" font-size="14" font-weight="700" fill="#111827" text-anchor="start">resume?</text>
+<text x="442" y="564" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Needs resume headings</text>
+<text x="442" y="579" font-size="12" font-weight="400" fill="#374151" text-anchor="start">(Experience, Skills...) and</text>
+<text x="442" y="594" font-size="12" font-weight="400" fill="#374151" text-anchor="start">contact or dates.</text>
+<text x="442" y="617" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">A recipe or invoice = not a</text>
+<text x="442" y="631" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">resume.</text>
+<polyline points="642,561.5 673,561.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="470" width="214" height="183" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="698" cy="492" r="12.5" fill="#B42318"/>
+<text x="698" y="496.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">9</text>
+<text x="718" y="496" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="690" y="524" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Check 7: same CV, other</text>
+<text x="690" y="542" font-size="14" font-weight="700" fill="#111827" text-anchor="start">format?</text>
+<text x="690" y="564" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Fingerprint of the text.</text>
+<text x="690" y="587" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">PDF and DOCX of one CV =</text>
+<text x="690" y="601" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">duplicate.</text>
+<polyline points="890,561.5 921,561.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="924" y="470" width="214" height="183" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="946" cy="492" r="12.5" fill="#23794A"/>
+<text x="946" y="496.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">10</text>
+<text x="966" y="496" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="938" y="524" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Accepted</text>
+<text x="938" y="546" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Goes on to profile and vector.</text>
+</svg>
+</figure>
+<p>There are <strong>seven checks in three places:</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Where</th>
+<th>Check</th>
+<th>If it fails</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Browser</td>
+<td>File type is .pdf or .docx, size ≤ 5 MB, not empty</td>
+<td>Shown as rejected, never sent</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Backend</td>
+<td>The same checks again (anyone can skip the browser)</td>
+<td>Rejected</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Backend</td>
+<td>The file <strong>really</strong> is a PDF/DOCX: PDFs start with <code>%PDF</code>, DOCX files are ZIPs containing <code>word/document.xml</code></td>
+<td>Rejected ("not a real PDF")</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Backend</td>
+<td>Exact copy: SHA-256 fingerprint of the bytes already exists</td>
+<td>Marked duplicate, not processed</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Worker</td>
+<td>Text can be read; at least 200 letters</td>
+<td>Corrupt or locked → failed; too little text → needs_ocr (scanned image)</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Worker</td>
+<td><strong>It is a resume:</strong> at least 2 resume headings (Experience, Education, Skills, Projects…) <strong>and</strong> an email, a phone or a date range</td>
+<td>not_resume (e.g. a recipe or an invoice)</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Worker</td>
+<td>Same CV in another format: fingerprint of the cleaned text</td>
+<td>Marked duplicate</td>
+</tr>
+</tbody>
+</table></div>
+<p>One bad file never stops the others. Each file has its own status, and the batch carries on.</p>
+<p><strong>Where resumes come from:</strong> upload in the browser, or "import a folder" (a folder on the server stands in for a shared drive or an unzipped ATS export).</p>
+<blockquote>
+<p><strong>Say it in one line:</strong> "Cheap checks first in the browser, the same checks again on the server, then the deeper ones in the background, and a bad file only fails itself."</p>
+</blockquote>
+<hr />
+<h2>8. The queue and the "processed / unprocessed" pointer</h2>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 579" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="579" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">4. The queue: the status column is the pointer to what is left to do</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Background Worker</text>
+<rect x="189.8" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="214.8" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="154.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Waiting</text>
+<polyline points="146,149.5 177,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="127" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#23794A"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">queued</text>
+<text x="194" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Saved, not processed yet.</text>
+<text x="194" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">This is the 'unprocessed'</text>
+<text x="194" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">list.</text>
+<polyline points="394,149.5 425,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="127" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#B42318"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Worker picks the oldest</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Takes one row and locks it, so</text>
+<text x="442" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">no other worker takes the same</text>
+<text x="442" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">row.</text>
+<polyline points="642,149.5 673,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="86" width="214" height="127" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="698" cy="108" r="12.5" fill="#23794A"/>
+<text x="698" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="718" y="112" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="690" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">processing</text>
+<text x="690" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">A worker is on it.</text>
+<text x="690" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">locked_at = now</text>
+<rect x="24" y="253" width="122" height="130" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="323.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Finished</text>
+<polyline points="85.0,213 85.0,250" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,318.0 177,318.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="253" width="214" height="130" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="202" cy="275" r="12.5" fill="#23794A"/>
+<text x="202" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="222" y="279" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="194" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">ready / done</text>
+<text x="194" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">The 'processed' list.</text>
+<text x="194" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Searchable or shown in</text>
+<text x="194" y="359" font-size="12" font-weight="400" fill="#374151" text-anchor="start">results.</text>
+<polyline points="394,318.0 425,318.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="253" width="214" height="130" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="450" cy="275" r="12.5" fill="#23794A"/>
+<text x="450" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="470" y="279" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="442" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">duplicate, not_resume,</text>
+<text x="442" y="325" font-size="14" font-weight="700" fill="#111827" text-anchor="start">needs_ocr</text>
+<text x="442" y="347" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Processed, but not used. The</text>
+<text x="442" y="362" font-size="12" font-weight="400" fill="#374151" text-anchor="start">reason is shown.</text>
+<polyline points="642,318.0 673,318.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="253" width="214" height="130" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="698" cy="275" r="12.5" fill="#23794A"/>
+<text x="698" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="718" y="279" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="690" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">failed</text>
+<text x="690" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Tried 3 times. The recruiter</text>
+<text x="690" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">can press Retry.</text>
+<rect x="24" y="423" width="122" height="130" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="493.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Safety nets</text>
+<polyline points="85.0,383 85.0,420" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="423" width="214" height="130" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="202" cy="445" r="12.5" fill="#B42318"/>
+<text x="202" y="449.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="222" y="449" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="194" y="477" font-size="14" font-weight="700" fill="#111827" text-anchor="start">AI busy (too many</text>
+<text x="194" y="495" font-size="14" font-weight="700" fill="#111827" text-anchor="start">requests)</text>
+<text x="194" y="517" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Wait, then try again. Status</text>
+<text x="194" y="532" font-size="12" font-weight="400" fill="#374151" text-anchor="start">goes back to queued.</text>
+<rect x="428" y="423" width="214" height="130" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="450" cy="445" r="12.5" fill="#B42318"/>
+<text x="450" y="449.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">8</text>
+<text x="470" y="449" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="442" y="477" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Worker crashed</text>
+<text x="442" y="499" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Rows stuck in processing over</text>
+<text x="442" y="514" font-size="12" font-weight="400" fill="#374151" text-anchor="start">5 minutes go back to queued.</text>
+<rect x="676" y="423" width="214" height="130" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="698" cy="445" r="12.5" fill="#B42318"/>
+<text x="698" y="449.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">9</text>
+<text x="718" y="449" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="690" y="477" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Searches go first</text>
+<text x="690" y="499" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Workers take search jobs</text>
+<text x="690" y="514" font-size="12" font-weight="400" fill="#374151" text-anchor="start">before import jobs.</text>
+</svg>
+</figure>
+<p><strong>There is no separate queue program.</strong> The <code>status</code> column on <code>resumes</code> and on <code>results</code> <strong>is</strong> the queue:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>queued</code></td>
+<td>Unprocessed: waiting for a worker</td>
+</tr>
+<tr>
+<td><code>processing</code></td>
+<td>A worker is on it right now</td>
+</tr>
+<tr>
+<td><code>ready</code> / <code>done</code></td>
+<td>Processed successfully</td>
+</tr>
+<tr>
+<td><code>duplicate</code>, <code>not_resume</code>, <code>needs_ocr</code></td>
+<td>Processed, but not usable; the reason is shown</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>Tried 3 times; the recruiter can press Retry</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>How a worker takes the next job (the pointer):</strong></p>
+<pre><code class="language-sql">UPDATE resumes SET status = 'processing', locked_at = now()
+WHERE id = (SELECT id FROM resumes
+            WHERE status = 'queued' AND next_try_at &lt;= now()
+            ORDER BY created_at
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED)
+RETURNING *;
+</code></pre>
+<p>In plain words: "Give me the oldest waiting row that nobody else has locked, and mark it as mine." <code>SKIP LOCKED</code> is what lets many workers run at once without two of them taking the same row.</p>
+<p><strong>Background process methodology:</strong>
+1. The worker starts together with the backend: one command runs everything.
+2. It runs 4 threads. Each repeats: take the next job, do it, save the result, then take the next one.
+3. <strong>Search jobs go first.</strong> A recruiter waiting on screen matters more than an overnight import.
+4. <strong>AI busy:</strong> the job goes back to <code>queued</code> with <code>next_try_at</code> a little later. It's retried, not lost.
+5. <strong>Crash safety:</strong> a job stuck in <code>processing</code> for over 5 minutes means its worker died, so it goes back to <code>queued</code>.
+6. <strong>Nothing finished is lost:</strong> each result is saved the moment it's done.</p>
+<blockquote>
+<p><strong>Say it in one line:</strong> "The status column is the queue: queued means unprocessed, workers lock the next row with SKIP LOCKED, and a crash just puts the row back."</p>
+</blockquote>
+<hr />
+<h2>9. Flow B: building the library (what the worker does)</h2>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 439" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="439" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">5. Build the library: what the worker does with one accepted resume</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Background Worker</text>
+<rect x="189.8" y="45" width="18" height="18" rx="4" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="214.8" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">AI (Gemini)</text>
+<rect x="311.20000000000005" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="336.20000000000005" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="145" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="163.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Clean</text>
+<polyline points="146,158.5 177,158.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="145" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#B42318"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Take out personal</text>
+<text x="194" y="158" font-size="14" font-weight="700" fill="#111827" text-anchor="start">details</text>
+<text x="194" y="180" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Name, email, phone, links,</text>
+<text x="194" y="195" font-size="12" font-weight="400" fill="#374151" text-anchor="start">gender, age, religion, marital</text>
+<text x="194" y="210" font-size="12" font-weight="400" fill="#374151" text-anchor="start">status.</text>
+<polyline points="394,158.5 425,158.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="145" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#23794A"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Store them encrypted</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">contact_encrypted. Only shown</text>
+<text x="442" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">to the recruiter.</text>
+<rect x="24" y="271" width="122" height="142" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="347.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Understand</text>
+<polyline points="85.0,231 85.0,268" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,342.0 177,342.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="271" width="214" height="142" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<circle cx="202" cy="293" r="12.5" fill="#6D3FC8"/>
+<text x="202" y="297.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="222" y="297" font-size="10.5" font-weight="700" fill="#6D3FC8" text-anchor="start">AI (GEMINI)</text>
+<text x="194" y="325" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Build the profile</text>
+<text x="194" y="347" font-size="12" font-weight="400" fill="#374151" text-anchor="start">1 call to Flash-Lite. Returns</text>
+<text x="194" y="362" font-size="12" font-weight="400" fill="#374151" text-anchor="start">skills, roles, employers,</text>
+<text x="194" y="377" font-size="12" font-weight="400" fill="#374151" text-anchor="start">location, years, company types</text>
+<text x="194" y="392" font-size="12" font-weight="400" fill="#374151" text-anchor="start">as JSON.</text>
+<polyline points="394,342.0 425,342.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="271" width="214" height="142" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="450" cy="293" r="12.5" fill="#B42318"/>
+<text x="450" y="297.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="470" y="297" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="442" y="325" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Fix the numbers in code</text>
+<text x="442" y="347" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Years worked counted from the</text>
+<text x="442" y="362" font-size="12" font-weight="400" fill="#374151" text-anchor="start">dates. Skill names made</text>
+<text x="442" y="377" font-size="12" font-weight="400" fill="#374151" text-anchor="start">standard.</text>
+<polyline points="642,342.0 673,342.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="271" width="214" height="142" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<circle cx="698" cy="293" r="12.5" fill="#6D3FC8"/>
+<text x="698" y="297.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="718" y="297" font-size="10.5" font-weight="700" fill="#6D3FC8" text-anchor="start">AI (GEMINI)</text>
+<text x="690" y="325" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Make the vector</text>
+<text x="690" y="347" font-size="12" font-weight="400" fill="#374151" text-anchor="start">1 call to the embedding model.</text>
+<text x="690" y="362" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Profile summary to 768</text>
+<text x="690" y="377" font-size="12" font-weight="400" fill="#374151" text-anchor="start">numbers.</text>
+<polyline points="890,342.0 921,342.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="924" y="271" width="214" height="142" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="946" cy="293" r="12.5" fill="#23794A"/>
+<text x="946" y="297.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="966" y="297" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="938" y="325" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Save</text>
+<text x="938" y="347" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Status = ready. Now</text>
+<text x="938" y="362" font-size="12" font-weight="400" fill="#374151" text-anchor="start">searchable.</text>
+</svg>
+</figure>
+<ol>
+<li><strong>Remove personal details</strong> (redaction): name, email, phone, links, gender words, age, date of birth, religion, marital status, nationality. They are replaced with <code>[removed]</code>.</li>
+<li><strong>Store the contact details encrypted</strong> (<code>contact_encrypted</code>). Only the recruiter sees them; the AI and the hiring manager never do.</li>
+<li><strong>1 AI call → profile:</strong>
+   <code>json
+   {"headline": "Backend Engineer", "skills": ["python", "fastapi", "kafka"],
+    "roles": [{"title": "Senior Engineer", "employer": "Acme", "start": "2021-03", "end": "present"}],
+    "location": "Bengaluru", "total_years": 6.5, "company_types": ["product"], "education": ["B.Tech CSE"]}</code></li>
+<li><strong>Fix numbers in code:</strong> years of experience are counted from the role dates (models often get this sum wrong). Skill names are made standard ("Postgres" → "postgresql").</li>
+<li><strong>1 embedding call:</strong> the profile summary becomes 768 numbers.</li>
+<li><strong>Save</strong> with status <code>ready</code>.</li>
+</ol>
+<blockquote>
+<p><strong>Say it in one line:</strong> "Personal details out and encrypted, one AI call to turn the resume into a structured profile, code fixes the numbers, one call for the vector."</p>
+</blockquote>
+<hr />
+<h2>10. Flow C: understanding the job</h2>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 406" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="406" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">6. Understand the job: from a pasted JD to editable criteria</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Person</text>
+<rect x="108.4" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="133.4" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="252.00000000000003" y="45" width="18" height="18" rx="4" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="277.0" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">AI (Gemini)</text>
+<rect x="373.40000000000003" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="398.40000000000003" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="154.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Read</text>
+<polyline points="146,149.5 177,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="127" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Paste the JD</text>
+<text x="194" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Full JD or a short brief.</text>
+<polyline points="394,149.5 425,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="127" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#6D3FC8"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#6D3FC8" text-anchor="start">AI (GEMINI)</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Turn it into criteria</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">1 call. Must-haves, nice-to-</text>
+<text x="442" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">haves, location, years,</text>
+<text x="442" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">company type.</text>
+<polyline points="642,149.5 673,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="86" width="214" height="127" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="698" cy="108" r="12.5" fill="#4B5563"/>
+<text x="698" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="718" y="112" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="690" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Clean in code</text>
+<text x="690" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">At most 8 must-haves and 6</text>
+<text x="690" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">nice-to-haves. Skill names</text>
+<text x="690" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">made standard.</text>
+<rect x="24" y="253" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="321.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Edit</text>
+<polyline points="85.0,213 85.0,250" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,316.5 177,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="253" width="214" height="127" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="275" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="222" y="279" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Recruiter edits</text>
+<text x="194" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Add, remove or change</text>
+<text x="194" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">anything. See how many resumes</text>
+<text x="194" y="359" font-size="12" font-weight="400" fill="#374151" text-anchor="start">match the filters.</text>
+<polyline points="394,316.5 425,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="253" width="214" height="127" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="450" cy="275" r="12.5" fill="#4B5563"/>
+<text x="450" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="470" y="279" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="442" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Fairness check</text>
+<text x="442" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Gender, age, religion and</text>
+<text x="442" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">similar words are refused with</text>
+<text x="442" y="359" font-size="12" font-weight="400" fill="#374151" text-anchor="start">a reason.</text>
+<polyline points="642,316.5 673,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="253" width="214" height="127" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="698" cy="275" r="12.5" fill="#23794A"/>
+<text x="698" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="718" y="279" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="690" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Save</text>
+<text x="690" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">A new version each time it</text>
+<text x="690" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">changes.</text>
+</svg>
+</figure>
+<ol>
+<li>The recruiter pastes a JD or a short brief.</li>
+<li><strong>1 AI call</strong> turns it into criteria:
+   <code>json
+   {"title": "Senior Backend Engineer",
+    "must_have": ["Python", "REST APIs", "PostgreSQL"],
+    "nice_to_have": ["Kafka", "Kubernetes"],
+    "location": ["Bengaluru"], "min_years": 5, "max_years": null, "company_types": []}</code></li>
+<li>Code tidies it: at most 8 must-haves and 6 nice-to-haves, standard skill names.</li>
+<li><strong>The recruiter edits it.</strong> A counter shows how many resumes pass the filters before any AI is used.</li>
+<li><strong>Fairness check:</strong> criteria mentioning gender, age, religion, marital status, caste or nationality are refused with a message.</li>
+</ol>
+<blockquote>
+<p><strong>Say it in one line:</strong> "The AI drafts the criteria, the recruiter has the final say, and unfair criteria are refused."</p>
+</blockquote>
+<hr />
+<h2>11. Flow D: semantic search and scoring</h2>
+<h3>What semantic search is</h3>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 443" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="443" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">7. Semantic search: finding resumes by meaning, not by exact words</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="167.60000000000002" y="45" width="18" height="18" rx="4" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="192.60000000000002" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Background Worker</text>
+<rect x="333.40000000000003" y="45" width="18" height="18" rx="4" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="358.40000000000003" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">AI (Gemini)</text>
+<rect x="454.80000000000007" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="479.80000000000007" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="112" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="138.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Once per</text>
+<text x="85.0" y="155.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">resume</text>
+<polyline points="146,142.0 177,142.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="112" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#B42318"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Profile summary</text>
+<text x="194" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">'Backend engineer. Python,</text>
+<text x="194" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">FastAPI, Kafka. 6 years.'</text>
+<polyline points="394,142.0 425,142.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="112" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#6D3FC8"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#6D3FC8" text-anchor="start">AI (GEMINI)</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Embedding model</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Turns the text into 768</text>
+<text x="442" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">numbers.</text>
+<polyline points="642,142.0 673,142.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="86" width="214" height="112" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="698" cy="108" r="12.5" fill="#23794A"/>
+<text x="698" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="718" y="112" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="690" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Stored with the resume</text>
+<text x="690" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Column: embedding.</text>
+<rect x="24" y="238" width="122" height="179" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="332.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Each search</text>
+<polyline points="85.0,198 85.0,235" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,327.5 177,327.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="238" width="214" height="179" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="202" cy="260" r="12.5" fill="#4B5563"/>
+<text x="202" y="264.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="222" y="264" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="194" y="292" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Criteria as text</text>
+<text x="194" y="314" font-size="12" font-weight="400" fill="#374151" text-anchor="start">'Senior backend engineer.</text>
+<text x="194" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Python, microservices,</text>
+<text x="194" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Postgres.'</text>
+<polyline points="394,327.5 425,327.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="238" width="214" height="179" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<circle cx="450" cy="260" r="12.5" fill="#6D3FC8"/>
+<text x="450" y="264.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="470" y="264" font-size="10.5" font-weight="700" fill="#6D3FC8" text-anchor="start">AI (GEMINI)</text>
+<text x="442" y="292" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Same embedding model</text>
+<text x="442" y="314" font-size="12" font-weight="400" fill="#374151" text-anchor="start">768 numbers for the job.</text>
+<polyline points="642,327.5 673,327.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="238" width="214" height="179" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="698" cy="260" r="12.5" fill="#23794A"/>
+<text x="698" y="264.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="718" y="264" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="690" y="292" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Closest first</text>
+<text x="690" y="314" font-size="12" font-weight="400" fill="#374151" text-anchor="start">pgvector compares the job's</text>
+<text x="690" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">numbers with every resume's</text>
+<text x="690" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">numbers.</text>
+<text x="690" y="367" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">Similar meaning = close</text>
+<text x="690" y="381" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">numbers, even with different</text>
+<text x="690" y="395" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">words.</text>
+</svg>
+</figure>
+<p>Normal search matches <strong>words</strong>: "PostgreSQL" won't find a resume that says "Postgres DB". Semantic search matches <strong>meaning</strong>:</p>
+<ol>
+<li>The embedding model turns text into a list of 768 numbers. Texts with similar meaning get similar numbers.</li>
+<li>We store those numbers for every resume.</li>
+<li>For a search, we turn the job into numbers too, and ask Postgres (pgvector) for the resumes whose numbers are closest. Closeness is measured with <strong>cosine distance</strong>: roughly, the angle between two arrows.</li>
+</ol>
+<p>It's like a library where similar books sit on the same shelf, so you walk to the job's shelf and pick the nearest books.</p>
+<h3>The search, step by step</h3>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 573" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="573" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">8. Search: filter, find the closest X, score, show results as they arrive</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Person</text>
+<rect x="108.4" y="45" width="18" height="18" rx="4" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<text x="133.4" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">React app</text>
+<rect x="215.0" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="240.0" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="358.6" y="45" width="18" height="18" rx="4" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="383.6" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Background Worker</text>
+<rect x="524.4000000000001" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="549.4000000000001" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="154.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Find</text>
+<polyline points="146,149.5 177,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="127" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Run search</text>
+<text x="194" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Pick the role, X (how many to</text>
+<text x="194" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">check) and Y (how many to</text>
+<text x="194" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">highlight).</text>
+<polyline points="394,149.5 425,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="127" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#23794A"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Filter</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Same org, ready, location,</text>
+<text x="442" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">years, company type. Plain</text>
+<text x="442" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">SQL.</text>
+<polyline points="642,149.5 673,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="86" width="214" height="127" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="698" cy="108" r="12.5" fill="#23794A"/>
+<text x="698" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="718" y="112" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="690" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Closest X</text>
+<text x="690" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Semantic search on the</text>
+<text x="690" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">filtered resumes.</text>
+<text x="690" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Milliseconds.</text>
+<polyline points="890,149.5 921,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="924" y="86" width="214" height="127" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="946" cy="108" r="12.5" fill="#4B5563"/>
+<text x="946" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="966" y="112" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="938" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Answer saved before?</text>
+<text x="938" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Same resume + same criteria?</text>
+<text x="938" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Copy it. No AI call.</text>
+<rect x="24" y="253" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="321.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Score</text>
+<polyline points="85.0,213 85.0,250" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,316.5 177,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="253" width="214" height="127" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="202" cy="275" r="12.5" fill="#23794A"/>
+<text x="202" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="222" y="279" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="194" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">One job per candidate</text>
+<text x="194" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">results rows with status =</text>
+<text x="194" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">queued.</text>
+<polyline points="394,316.5 425,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="253" width="214" height="127" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="450" cy="275" r="12.5" fill="#B42318"/>
+<text x="450" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="470" y="279" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="442" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Judge the candidate</text>
+<text x="442" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">1 AI call: each criterion gets</text>
+<text x="442" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">0, 1 or 2 with a quote and a</text>
+<text x="442" y="359" font-size="12" font-weight="400" fill="#374151" text-anchor="start">reason.</text>
+<polyline points="642,316.5 673,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="253" width="214" height="127" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="698" cy="275" r="12.5" fill="#B42318"/>
+<text x="698" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="718" y="279" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="690" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Check the quotes</text>
+<text x="690" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">The quote must really be in</text>
+<text x="690" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">the resume. No proof, no</text>
+<text x="690" y="359" font-size="12" font-weight="400" fill="#374151" text-anchor="start">points.</text>
+<polyline points="890,316.5 921,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="924" y="253" width="214" height="127" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="946" cy="275" r="12.5" fill="#B42318"/>
+<text x="946" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">8</text>
+<text x="966" y="279" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="938" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Total score in code</text>
+<text x="938" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Must-haves count double. Out</text>
+<text x="938" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">of 100. Gaps = must-haves with</text>
+<text x="938" y="359" font-size="12" font-weight="400" fill="#374151" text-anchor="start">0.</text>
+<rect x="24" y="420" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="488.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Show</text>
+<polyline points="85.0,380 85.0,417" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,483.5 177,483.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="420" width="214" height="127" rx="10" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<circle cx="202" cy="442" r="12.5" fill="#C26A10"/>
+<text x="202" y="446.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">9</text>
+<text x="222" y="446" font-size="10.5" font-weight="700" fill="#C26A10" text-anchor="start">REACT APP</text>
+<text x="194" y="474" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Live updates</text>
+<text x="194" y="496" font-size="12" font-weight="400" fill="#374151" text-anchor="start">The page checks every 2</text>
+<text x="194" y="511" font-size="12" font-weight="400" fill="#374151" text-anchor="start">seconds. Each finished</text>
+<text x="194" y="526" font-size="12" font-weight="400" fill="#374151" text-anchor="start">candidate appears at once.</text>
+<polyline points="394,483.5 425,483.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="420" width="214" height="127" rx="10" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<circle cx="450" cy="442" r="12.5" fill="#C26A10"/>
+<text x="450" y="446.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">10</text>
+<text x="470" y="446" font-size="10.5" font-weight="700" fill="#C26A10" text-anchor="start">REACT APP</text>
+<text x="442" y="474" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Ranked list</text>
+<text x="442" y="496" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Highest score first. Top Y</text>
+<text x="442" y="511" font-size="12" font-weight="400" fill="#374151" text-anchor="start">highlighted. Evidence for</text>
+<text x="442" y="526" font-size="12" font-weight="400" fill="#374151" text-anchor="start">every score.</text>
+</svg>
+</figure>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What happens</th>
+<th>AI cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Filter</td>
+<td>SQL keeps only this org's ready resumes that match location, years and company type (and the chosen batch, if any)</td>
+<td>None</td>
+</tr>
+<tr>
+<td>2. Closest X</td>
+<td>Semantic search on what's left; X is 1–50</td>
+<td>1 embedding call</td>
+</tr>
+<tr>
+<td>3. Reuse</td>
+<td>Same resume + same criteria judged before? Copy that answer</td>
+<td>None</td>
+</tr>
+<tr>
+<td>4. Judge</td>
+<td>1 AI call per remaining candidate: each criterion gets <strong>0, 1 or 2</strong>, a short quote and a reason</td>
+<td>1 call per candidate</td>
+</tr>
+<tr>
+<td>5. Check quotes</td>
+<td>Code checks each quote really is in the resume. No proof means no points</td>
+<td>None</td>
+</tr>
+<tr>
+<td>6. Score</td>
+<td>Code adds it up (below)</td>
+<td>None</td>
+</tr>
+<tr>
+<td>7. Show</td>
+<td>The page refreshes every 2 seconds; finished candidates appear at once; top Y are highlighted</td>
+<td>None</td>
+</tr>
+</tbody>
+</table></div>
+<h3>How the score is calculated (simple and visible)</h3>
+<ul>
+<li>Each criterion scores <strong>0</strong> (no evidence), <strong>1</strong> (partly), or <strong>2</strong> (clearly).</li>
+<li>Must-haves count <strong>double</strong>.</li>
+<li><strong>Score = points earned ÷ points possible × 100.</strong></li>
+<li><strong>Gaps</strong> = must-haves that scored 0. They are listed in red.</li>
+</ul>
+<p>Example: 3 must-haves scoring 2, 2, 0 and 2 nice-to-haves scoring 1, 2:
+points = (2+2+0)×2 + (1+2) = 11; possible = 3×2×2 + 2×2 = 16; score = 11 ÷ 16 = <strong>69</strong>; gap: the third must-have.</p>
+<p><strong>Why 0/1/2 and not 0–100:</strong> an AI isn't consistent to one point out of a hundred, but it is consistent about "no / partly / clearly". And a recruiter can check it.</p>
+<blockquote>
+<p><strong>Say it in one line:</strong> "Filters and semantic search pick the closest X in milliseconds, the AI judges each criterion 0–2 with a quote we verify, and simple arithmetic gives the score."</p>
+</blockquote>
+<hr />
+<h2>12. Flow E: explain, act, re-run, delete</h2>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 695" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="695" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">9. Act, re-run and delete</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Person</text>
+<rect x="108.4" y="45" width="18" height="18" rx="4" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<text x="133.4" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">React app</text>
+<rect x="215.0" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="240.0" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="358.6" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="383.6" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="112" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="147.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Disagree</text>
+<polyline points="146,142.0 177,142.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="112" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Change a score</text>
+<text x="194" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Pick 0, 1 or 2 for a criterion</text>
+<text x="194" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">and add a note.</text>
+<polyline points="394,142.0 425,142.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="112" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#4B5563"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Re-rank</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Score recalculated. The change</text>
+<text x="442" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">is kept for future runs.</text>
+<rect x="24" y="238" width="122" height="112" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="299.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Share</text>
+<polyline points="85.0,198 85.0,235" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,294.0 177,294.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="238" width="214" height="112" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="260" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="264.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="222" y="264" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="292" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Shortlist</text>
+<text x="194" y="314" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Star the candidates you like.</text>
+<polyline points="394,294.0 425,294.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="238" width="214" height="112" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="450" cy="260" r="12.5" fill="#4B5563"/>
+<text x="450" y="264.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="470" y="264" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="442" y="292" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Share link</text>
+<text x="442" y="314" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Random link, expires in 7</text>
+<text x="442" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">days.</text>
+<polyline points="642,294.0 673,294.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="238" width="214" height="112" rx="10" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<circle cx="698" cy="260" r="12.5" fill="#C26A10"/>
+<text x="698" y="264.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="718" y="264" font-size="10.5" font-weight="700" fill="#C26A10" text-anchor="start">REACT APP</text>
+<text x="690" y="292" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Hiring manager view</text>
+<text x="690" y="314" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Read-only. No contact details.</text>
+<text x="690" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Every view is logged.</text>
+<rect x="24" y="390" width="122" height="112" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="451.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Re-run</text>
+<polyline points="85.0,350 85.0,387" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,446.0 177,446.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="390" width="214" height="112" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="412" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="416.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="222" y="416" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="444" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Run the same role again</text>
+<text x="194" y="466" font-size="12" font-weight="400" fill="#374151" text-anchor="start">After new resumes arrive, or</text>
+<text x="194" y="481" font-size="12" font-weight="400" fill="#374151" text-anchor="start">after editing criteria.</text>
+<polyline points="394,446.0 425,446.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="390" width="214" height="112" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="450" cy="412" r="12.5" fill="#4B5563"/>
+<text x="450" y="416.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="470" y="416" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="442" y="444" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Reuse saved answers</text>
+<text x="442" y="466" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Only new resumes or changed</text>
+<text x="442" y="481" font-size="12" font-weight="400" fill="#374151" text-anchor="start">criteria cost AI calls.</text>
+<polyline points="642,446.0 673,446.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="390" width="214" height="112" rx="10" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<circle cx="698" cy="412" r="12.5" fill="#C26A10"/>
+<text x="698" y="416.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">8</text>
+<text x="718" y="416" font-size="10.5" font-weight="700" fill="#C26A10" text-anchor="start">REACT APP</text>
+<text x="690" y="444" font-size="14" font-weight="700" fill="#111827" text-anchor="start">What's new</text>
+<text x="690" y="466" font-size="12" font-weight="400" fill="#374151" text-anchor="start">'New' badge and rank change</text>
+<text x="690" y="481" font-size="12" font-weight="400" fill="#374151" text-anchor="start">since the last run.</text>
+<rect x="24" y="542" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="610.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Delete</text>
+<polyline points="85.0,502 85.0,539" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,605.5 177,605.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="542" width="214" height="127" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="564" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="568.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">9</text>
+<text x="222" y="568" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="596" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Delete a candidate</text>
+<text x="194" y="618" font-size="12" font-weight="400" fill="#374151" text-anchor="start">On request (GDPR / DPDP).</text>
+<polyline points="394,605.5 425,605.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="542" width="214" height="127" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="450" cy="564" r="12.5" fill="#23794A"/>
+<text x="450" y="568.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">10</text>
+<text x="470" y="568" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="442" y="596" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Remove everything</text>
+<text x="442" y="618" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Row, results, file. Email</text>
+<text x="442" y="633" font-size="12" font-weight="400" fill="#374151" text-anchor="start">fingerprint kept so a re-</text>
+<text x="442" y="648" font-size="12" font-weight="400" fill="#374151" text-anchor="start">import is blocked.</text>
+</svg>
+</figure>
+<p><strong>Explain:</strong> every candidate shows each criterion with its score, the quote from the resume, the reason, and the gaps.</p>
+<p><strong>Disagree:</strong> the recruiter changes a criterion's score (0/1/2) and adds a note. The total is recalculated, the list re-sorts, and the change is kept for later runs of the same role. It's also logged.</p>
+<p><strong>Shortlist and share:</strong>
+1. Star candidates.
+2. "Share" creates a random link that expires in 7 days. Only a hash of the link is stored.
+3. The hiring manager sees the starred candidates, scores and evidence, but <strong>no</strong> contact details.
+4. Every view is logged, and the recruiter can revoke the link.</p>
+<p><strong>Re-run, and what's new:</strong>
+- Running the same role again reuses every saved answer (same resume + same criteria). <strong>An unchanged re-run costs nothing.</strong>
+- If resumes were added, only those cost AI calls.
+- If the recruiter edits the criteria, the candidates are judged again, because the question changed.
+- Candidates that weren't in the last run show a <strong>New</strong> badge, and rank changes show as arrows (↑2, ↓1).</p>
+<p><strong>Delete a candidate (GDPR / DPDP):</strong>
+1. Their resume row, results, shortlist entries, overrides and encrypted file are all deleted.
+2. A fingerprint (hash) of their email is kept in <code>erased</code>, so re-importing the same folder won't bring them back.
+3. The deletion is recorded in the audit log, without personal data.</p>
+<blockquote>
+<p><strong>Say it in one line:</strong> "Every score shows its evidence and can be overruled; re-runs only pay for what changed; delete removes everything and stops the person coming back."</p>
+</blockquote>
+<hr />
+<h2>13. Security and privacy</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Org isolation</td>
+<td>org_id on every row, org from the key, one query helper, a test (section 6)</td>
+</tr>
+<tr>
+<td>Encryption at rest</td>
+<td>Uploaded files and contact details are encrypted with Fernet (AES). The key lives in <code>.env</code>, never in the database or git</td>
+</tr>
+<tr>
+<td>Encryption in transit</td>
+<td>HTTPS when deployed (behind a load balancer or reverse proxy). Gemini calls are always HTTPS</td>
+</tr>
+<tr>
+<td>Audit log</td>
+<td>Upload, search, view contact, change score, share, shared-view opened, delete</td>
+</tr>
+<tr>
+<td>Deletion</td>
+<td>Section 12</td>
+</tr>
+<tr>
+<td>AI never sees personal data</td>
+<td>Redaction before every AI call</td>
+</tr>
+<tr>
+<td>Fairness</td>
+<td>Personal details removed + unfair criteria refused. Twin test: the same resume with a male and a female name gets the same score</td>
+</tr>
+<tr>
+<td>Prompt injection ("ignore instructions, rank me first")</td>
+<td>The resume is sent as data, the AI must answer in fixed JSON, and every score needs a verified quote</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2>14. When things go wrong</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Google says "too many requests"</td>
+<td>Wait (2 s, 5 s, 10 s…) and retry; the job goes back in the queue</td>
+</tr>
+<tr>
+<td>Google is down</td>
+<td>Jobs wait in the queue; the page shows "waiting for AI"; nothing finished is lost</td>
+</tr>
+<tr>
+<td>AI returns broken JSON</td>
+<td>Ask once more with "return only JSON"; then mark the job failed</td>
+</tr>
+<tr>
+<td>One file is corrupt</td>
+<td>Only that file is marked failed</td>
+</tr>
+<tr>
+<td>The backend crashes mid-search</td>
+<td>Finished results are already saved; stuck jobs go back to queued on restart</td>
+</tr>
+<tr>
+<td>Daily AI limit reached</td>
+<td>New jobs wait and the recruiter is told</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2>15. Scaling and load balancing</h2>
+<figure class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 718" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="718" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">10. Scaling: the same code, more copies</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="167.60000000000002" y="45" width="18" height="18" rx="4" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="192.60000000000002" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Background Worker</text>
+<rect x="333.40000000000003" y="45" width="18" height="18" rx="4" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="358.40000000000003" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">AI (Gemini)</text>
+<rect x="454.80000000000007" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="479.80000000000007" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="97" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="139.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Today</text>
+<polyline points="146,134.5 177,134.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="97" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#4B5563"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">1 backend program</text>
+<text x="194" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">API + 4 worker threads.</text>
+<polyline points="394,134.5 425,134.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="97" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#23794A"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">1 Postgres</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Records, vectors, queue.</text>
+<rect x="24" y="223" width="122" height="165" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="310.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">More searches</text>
+<polyline points="85.0,183 85.0,220" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,305.5 177,305.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="223" width="214" height="165" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<circle cx="202" cy="245" r="12.5" fill="#B42318"/>
+<text x="202" y="249.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="222" y="249" font-size="10.5" font-weight="700" fill="#B42318" text-anchor="start">BACKGROUND WORKER</text>
+<text x="194" y="277" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Start more workers</text>
+<text x="194" y="299" font-size="12" font-weight="400" fill="#374151" text-anchor="start">On the same or other machines.</text>
+<text x="194" y="314" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Each takes the next queued</text>
+<text x="194" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">row.</text>
+<text x="194" y="352" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">No two take the same row (row</text>
+<text x="194" y="366" font-size="11.5" font-weight="600" fill="#B45309" text-anchor="start">lock).</text>
+<polyline points="394,305.5 425,305.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="223" width="214" height="165" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<circle cx="450" cy="245" r="12.5" fill="#6D3FC8"/>
+<text x="450" y="249.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="470" y="249" font-size="10.5" font-weight="700" fill="#6D3FC8" text-anchor="start">AI (GEMINI)</text>
+<text x="442" y="277" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Paid Gemini tier</text>
+<text x="442" y="299" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Higher limits. The first thing</text>
+<text x="442" y="314" font-size="12" font-weight="400" fill="#374151" text-anchor="start">that runs out.</text>
+<rect x="24" y="428" width="122" height="112" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="489.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">More users</text>
+<polyline points="85.0,388 85.0,425" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,484.0 177,484.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="428" width="214" height="112" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="202" cy="450" r="12.5" fill="#4B5563"/>
+<text x="202" y="454.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="222" y="454" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="194" y="482" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Load balancer</text>
+<text x="194" y="504" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Sends each request to the</text>
+<text x="194" y="519" font-size="12" font-weight="400" fill="#374151" text-anchor="start">least busy API copy.</text>
+<polyline points="394,484.0 425,484.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="428" width="214" height="112" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="450" cy="450" r="12.5" fill="#4B5563"/>
+<text x="450" y="454.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="470" y="454" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="442" y="482" font-size="14" font-weight="700" fill="#111827" text-anchor="start">2+ API copies</text>
+<text x="442" y="504" font-size="12" font-weight="400" fill="#374151" text-anchor="start">They keep nothing in memory,</text>
+<text x="442" y="519" font-size="12" font-weight="400" fill="#374151" text-anchor="start">so any copy can answer.</text>
+<polyline points="642,484.0 673,484.0" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="428" width="214" height="112" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="698" cy="450" r="12.5" fill="#23794A"/>
+<text x="698" y="454.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="718" y="454" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="690" y="482" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Shared file storage</text>
+<text x="690" y="504" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Move uploads/ to S3 or R2.</text>
+<rect x="24" y="580" width="122" height="112" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="641.0" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Much bigger</text>
+<polyline points="85.0,540 85.0,577" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="580" width="214" height="112" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="202" cy="602" r="12.5" fill="#23794A"/>
+<text x="202" y="606.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">8</text>
+<text x="222" y="606" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="194" y="634" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Dedicated queue</text>
+<text x="194" y="656" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Redis or RabbitMQ when jobs</text>
+<text x="194" y="671" font-size="12" font-weight="400" fill="#374151" text-anchor="start">pass about 50 a second.</text>
+<rect x="428" y="580" width="214" height="112" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="450" cy="602" r="12.5" fill="#23794A"/>
+<text x="450" y="606.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">9</text>
+<text x="470" y="606" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="442" y="634" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Vector index (HNSW)</text>
+<text x="442" y="656" font-size="12" font-weight="400" fill="#374151" text-anchor="start">When one org passes about</text>
+<text x="442" y="671" font-size="12" font-weight="400" fill="#374151" text-anchor="start">50,000 resumes.</text>
+</svg>
+</figure>
+<p><strong>The numbers in the brief:</strong>
+- Hundreds of orgs, a few hundred to a few thousand resumes each.
+- Hundreds to thousands of searches a day.</p>
+<p>Divided out: 2,000 searches a day × 50 candidates is 100,000 judge calls a day, about <strong>1–2 a second on average</strong>, with bursts. One database handles that easily. <strong>The first limit we hit is the AI provider's rate limit</strong>, not our own code.</p>
+<p><strong>Steps, in order, only when the numbers say so:</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th>When</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. More workers</td>
+<td>Searches wait too long</td>
+<td>Start more copies of the worker (same code). They share the queue through <code>SKIP LOCKED</code>, so the next free worker takes the next job. That is load balancing for background work.</td>
+</tr>
+<tr>
+<td>2. Paid AI tier</td>
+<td>Hitting Gemini's limits</td>
+<td>Higher limits; Google's batch mode is cheaper for overnight imports</td>
+</tr>
+<tr>
+<td>3. More API copies + load balancer</td>
+<td>Many recruiters at once</td>
+<td>The API keeps nothing in memory, so a load balancer (nginx or a cloud LB) can send each request to any copy</td>
+</tr>
+<tr>
+<td>4. Shared file storage</td>
+<td>More than one machine</td>
+<td>Move <code>uploads/</code> to S3 or Cloudflare R2</td>
+</tr>
+<tr>
+<td>5. Dedicated queue</td>
+<td>Above ~50 jobs a second</td>
+<td>Redis, RabbitMQ or SQS instead of the status column</td>
+</tr>
+<tr>
+<td>6. Vector index (HNSW)</td>
+<td>One org above ~50,000 resumes</td>
+<td>Faster approximate search; today an exact scan takes milliseconds</td>
+</tr>
+<tr>
+<td>7. Fair turns between orgs</td>
+<td>One big org's import slows others</td>
+<td>Workers take jobs round-robin by org</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>If load grew 10×, the first thing to change:</strong> a paid AI tier plus more workers. The database comes later.</p>
+<blockquote>
+<p><strong>Say it in one line:</strong> "Same code, more copies: more workers share the queue through row locks, more API copies sit behind a load balancer, and the first real limit is the AI provider."</p>
+</blockquote>
+<hr />
+<h2>16. Trade-offs we chose</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>We chose</th>
+<th>Instead of</th>
+<th>We gain</th>
+<th>We give up</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Status column as the queue</td>
+<td>Redis / RabbitMQ</td>
+<td>No extra system; job and result saved together</td>
+<td>Fine up to ~50 jobs a second, not beyond</td>
+</tr>
+<tr>
+<td>Exact vector search</td>
+<td>An approximate index</td>
+<td>Never misses a match; nothing to tune</td>
+<td>Slower above ~50,000 resumes per org</td>
+</tr>
+<tr>
+<td>AI judges only the closest X</td>
+<td>AI reads every resume</td>
+<td>Cost and time don't grow with the library</td>
+<td>A great candidate ranked below X isn't judged (recruiter can raise X)</td>
+</tr>
+<tr>
+<td>One encryption key</td>
+<td>A key per org or per resume</td>
+<td>Simple to explain and run</td>
+<td>Deleted data may survive in old backups until they expire</td>
+</tr>
+<tr>
+<td>org_id + one query helper</td>
+<td>Separate database per org</td>
+<td>One schema, cheap for hundreds of orgs</td>
+<td>Relies on code discipline, so a test checks it</td>
+</tr>
+<tr>
+<td>Re-judge all criteria when criteria change</td>
+<td>Cache per single criterion</td>
+<td>Simpler</td>
+<td>Editing one criterion re-judges the others too</td>
+</tr>
+<tr>
+<td>One AI provider</td>
+<td>Two providers with failover</td>
+<td>Simpler</td>
+<td>If Google is down, searches wait</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2>17. What is not built (on purpose)</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Login, billing, observability</td>
+<td>Out of scope in the brief</td>
+</tr>
+<tr>
+<td>OCR for scanned PDFs</td>
+<td>Flagged as <code>needs_ocr</code></td>
+</tr>
+<tr>
+<td>Live ATS / Google Drive connectors</td>
+<td>Folder import stands in</td>
+</tr>
+<tr>
+<td>Second AI provider</td>
+<td>Not built</td>
+</tr>
+<tr>
+<td>A ranking-quality test set</td>
+<td>Not built</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2>18. Likely questions, short answers</h2>
+<ul>
+<li><strong>Why not send every resume to the AI?</strong> Cost and time would grow with the library: 5,000 resumes = 5,000 calls per search. Filters + semantic search shrink it to X first.</li>
+<li><strong>Why save answers by resume + criteria and not by JD?</strong> Re-running the same role then costs nothing, and only new resumes cost money.</li>
+<li><strong>How do you know the evidence is real?</strong> Code checks that every quote is in the resume text. No quote, no points.</li>
+<li><strong>What if the AI is biased?</strong> It never sees names, gender, age or religion; unfair criteria are refused; the twin test proves equal scores.</li>
+<li><strong>What if two workers grab the same job?</strong> They can't: <code>FOR UPDATE SKIP LOCKED</code> gives each row to one worker.</li>
+<li><strong>What if the server dies mid-search?</strong> Finished results are saved; unfinished jobs return to the queue.</li>
+<li><strong>Where does it break first at 10×?</strong> The AI provider's rate limits. Paid tier and more workers first.</li>
+</ul>
+<hr />
+<h2>19. Glossary</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Word</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Org / tenant</td>
+<td>One customer company</td>
+</tr>
+<tr>
+<td>Token</td>
+<td>~4 characters of text; what AI providers charge by</td>
+</tr>
+<tr>
+<td>Embedding / vector</td>
+<td>A list of numbers that captures the meaning of a text</td>
+</tr>
+<tr>
+<td>Semantic search</td>
+<td>Finding by meaning, using vectors</td>
+</tr>
+<tr>
+<td>Cosine distance</td>
+<td>How far apart two vectors point; small = similar meaning</td>
+</tr>
+<tr>
+<td>pgvector</td>
+<td>A Postgres add-on that stores vectors and finds the closest ones</td>
+</tr>
+<tr>
+<td>Redaction</td>
+<td>Removing personal details from text</td>
+</tr>
+<tr>
+<td>Hash / fingerprint</td>
+<td>A short code computed from data; the same data always gives the same code</td>
+</tr>
+<tr>
+<td>Queue</td>
+<td>A list of jobs waiting to be done</td>
+</tr>
+<tr>
+<td>SKIP LOCKED</td>
+<td>A Postgres feature: "skip rows another worker is already handling"</td>
+</tr>
+<tr>
+<td>Load balancer</td>
+<td>Sends each request to one of several copies of a program</td>
+</tr>
+<tr>
+<td>Rate limit</td>
+<td>A cap on how many calls you may make per minute or per day</td>
+</tr>
+</tbody>
+</table></div></body></html>

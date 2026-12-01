@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 452" width="1160" height="452" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="452" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">1. Architecture: the parts and who talks to whom</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Person</text>
+<rect x="108.4" y="45" width="18" height="18" rx="4" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<text x="133.4" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">React app</text>
+<rect x="215.0" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="240.0" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="358.6" y="45" width="18" height="18" rx="4" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="383.6" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Background Worker</text>
+<rect x="524.4000000000001" y="45" width="18" height="18" rx="4" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="549.4000000000001" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">AI (Gemini)</text>
+<rect x="645.8000000000001" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="670.8000000000001" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="110" width="170" height="80" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="38" y="136" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Recruiter</text>
+<text x="38" y="156" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Logs in with the org's key</text>
+<rect x="24" y="300" width="170" height="80" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="38" y="326" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Hiring manager</text>
+<text x="38" y="346" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Opens a share link</text>
+<rect x="254" y="150" width="190" height="190" rx="10" fill="#FFF1DF" stroke="#C26A10" stroke-width="1.5"/>
+<text x="268" y="176" font-size="14" font-weight="700" fill="#111827" text-anchor="start">React app</text>
+<text x="268" y="196" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Web pages in the</text>
+<text x="268" y="211" font-size="12" font-weight="400" fill="#374151" text-anchor="start">browser:</text>
+<text x="268" y="226" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Library, Roles, Results,</text>
+<text x="268" y="241" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Shared view</text>
+<polyline points="194,150 251,150" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="194,340 251,340" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="514" y="96" width="300" height="330" rx="10" fill="#FFFFFF" stroke="#4B5563" stroke-width="2"/>
+<text x="530" y="120" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Backend (Python, FastAPI)</text>
+<text x="530" y="138" font-size="12" font-weight="400" fill="#4B5563" text-anchor="start">one program, started with one command</text>
+<rect x="532" y="154" width="264" height="104" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="546" y="180" font-size="14" font-weight="700" fill="#111827" text-anchor="start">API</text>
+<text x="546" y="200" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Answers the React app.</text>
+<text x="546" y="215" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Saves uploads, runs filters and</text>
+<text x="546" y="230" font-size="12" font-weight="400" fill="#374151" text-anchor="start">semantic search.</text>
+<rect x="532" y="300" width="264" height="108" rx="10" fill="#FDECEC" stroke="#B42318" stroke-width="1.5"/>
+<text x="546" y="326" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Background worker</text>
+<text x="546" y="346" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Takes the next waiting job: read a</text>
+<text x="546" y="361" font-size="12" font-weight="400" fill="#374151" text-anchor="start">resume, or score a candidate.</text>
+<polyline points="444,206 529,206" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<text x="486.5" y="199.0" font-size="11.5" font-weight="600" fill="#4B5563" text-anchor="middle">HTTP</text>
+<polyline points="664,258 664,297" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<text x="592.0" y="283.5" font-size="11.5" font-weight="600" fill="#4B5563" text-anchor="middle">jobs (status = queued)</text>
+<rect x="884" y="100" width="250" height="92" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="898" y="126" font-size="14" font-weight="700" fill="#111827" text-anchor="start">PostgreSQL + pgvector</text>
+<text x="898" y="146" font-size="12" font-weight="400" fill="#374151" text-anchor="start">All records, the job status, and</text>
+<text x="898" y="161" font-size="12" font-weight="400" fill="#374151" text-anchor="start">the resume vectors. org_id on</text>
+<text x="898" y="176" font-size="12" font-weight="400" fill="#374151" text-anchor="start">every row.</text>
+<rect x="884" y="222" width="250" height="82" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="898" y="248" font-size="14" font-weight="700" fill="#111827" text-anchor="start">uploads/ folder</text>
+<text x="898" y="268" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Original files, encrypted. One</text>
+<text x="898" y="283" font-size="12" font-weight="400" fill="#374151" text-anchor="start">folder per org.</text>
+<rect x="884" y="334" width="250" height="92" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="898" y="360" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Gemini API</text>
+<text x="898" y="380" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Flash-Lite (reads text, returns</text>
+<text x="898" y="395" font-size="12" font-weight="400" fill="#374151" text-anchor="start">JSON) + embedding model (text to</text>
+<text x="898" y="410" font-size="12" font-weight="400" fill="#374151" text-anchor="start">numbers).</text>
+<polyline points="814,262 850,262" fill="none" stroke="#374151" stroke-width="2"/>
+<polyline points="850,146 850,380" fill="none" stroke="#374151" stroke-width="2"/>
+<polyline points="850,146 881,146" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="850,263 881,263" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="850,380 881,380" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+</svg>

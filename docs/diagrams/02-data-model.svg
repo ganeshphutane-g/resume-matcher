@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 612" width="1160" height="612" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="612" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">2. Data model: every table has org_id, so each company only sees its own rows</text>
+<rect x="24" y="70" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="38" y="94" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">orgs</text>
+<rect x="24" y="106" width="262" height="84" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="38" y="130" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">id</text>
+<text x="38" y="150" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">name</text>
+<text x="38" y="170" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">api_key_hash</text>
+<rect x="310" y="70" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="324" y="94" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">resumes</text>
+<rect x="310" y="106" width="262" height="184" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="324" y="130" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">id, org_id</text>
+<text x="324" y="150" font-size="12.5" font-weight="700" fill="#B42318" text-anchor="start">status (the queue pointer)</text>
+<text x="324" y="170" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">file_hash, text_hash</text>
+<text x="324" y="190" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">contact_encrypted</text>
+<text x="324" y="210" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">text_redacted</text>
+<text x="324" y="230" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">profile (JSON)</text>
+<text x="324" y="250" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">embedding (768 numbers)</text>
+<text x="324" y="270" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">total_years, location</text>
+<rect x="596" y="70" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="610" y="94" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">roles</text>
+<rect x="596" y="106" width="262" height="104" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="610" y="130" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">id, org_id</text>
+<text x="610" y="150" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">title, jd_text</text>
+<text x="610" y="170" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">criteria (JSON)</text>
+<text x="610" y="190" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">criteria_version</text>
+<rect x="882" y="70" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="896" y="94" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">runs</text>
+<rect x="882" y="106" width="262" height="104" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="896" y="130" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">id, org_id, role_id</text>
+<text x="896" y="150" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">criteria (copy)</text>
+<text x="896" y="170" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">criteria_hash</text>
+<text x="896" y="190" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">top_x, top_y, status</text>
+<rect x="24" y="320" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="38" y="344" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">results</text>
+<rect x="24" y="356" width="262" height="124" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="38" y="380" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">id, org_id, run_id</text>
+<text x="38" y="400" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">resume_id</text>
+<text x="38" y="420" font-size="12.5" font-weight="700" fill="#B42318" text-anchor="start">status (the queue pointer)</text>
+<text x="38" y="440" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">score, rank, is_new</text>
+<text x="38" y="460" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">evidence (JSON)</text>
+<rect x="310" y="320" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="324" y="344" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">shortlist + overrides</text>
+<rect x="310" y="356" width="262" height="84" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="324" y="380" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">org_id, role_id</text>
+<text x="324" y="400" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">resume_id</text>
+<text x="324" y="420" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">override: criterion, score, note</text>
+<rect x="596" y="320" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="610" y="344" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">share_links</text>
+<rect x="596" y="356" width="262" height="84" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="610" y="380" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">org_id, role_id</text>
+<text x="610" y="400" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">token_hash</text>
+<text x="610" y="420" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">expires_at</text>
+<rect x="882" y="320" width="262" height="36" rx="8" fill="#23794A" stroke="#23794A" stroke-width="1.5"/>
+<text x="896" y="344" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="start">audit_log</text>
+<rect x="882" y="356" width="262" height="84" rx="8" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="896" y="380" font-size="12.5" font-weight="700" fill="#111827" text-anchor="start">org_id, actor</text>
+<text x="896" y="400" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">action, target</text>
+<text x="896" y="420" font-size="12.5" font-weight="400" fill="#111827" text-anchor="start">at (time)</text>
+<text x="24" y="586" font-size="12.5" font-weight="400" fill="#374151" text-anchor="start">Bold = org_id (who owns the row). Red = the status column the background worker reads to find the next job.</text>
+</svg>

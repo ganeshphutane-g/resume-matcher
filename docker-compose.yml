@@ -1,0 +1,59 @@
+# One-command stack.
+#   docker compose up -d db redis          -> infra only (run api/worker on the host for dev)
+#   docker compose --profile app up -d     -> full stack incl. api + worker containers
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: resume_matcher
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d resume_matcher"]
+      interval: 3s
+      retries: 20
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=60"]
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6380:6379"]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb"]
+
+  api:
+    profiles: ["app"]
+    build: .
+    command: ["sh", "-c", "python -m scripts.migrate && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://app_rw:app_rw_dev@db:5432/resume_matcher
+      ADMIN_DATABASE_URL: postgresql://postgres:postgres@db:5432/resume_matcher
+      REDIS_URL: redis://redis:6379/0
+      BLOB_DIR: /data/blobs
+    volumes:
+      - blobs:/data/blobs
+      - ./sample_resumes:/srv/sample_resumes:ro   # so "Register folder" can see the generated samples
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+
+  worker:
+    profiles: ["app"]
+    build: .
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://app_rw:app_rw_dev@db:5432/resume_matcher
+      ADMIN_DATABASE_URL: postgresql://postgres:postgres@db:5432/resume_matcher
+      REDIS_URL: redis://redis:6379/0
+      BLOB_DIR: /data/blobs
+    volumes: [blobs:/data/blobs]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+
+volumes:
+  pgdata:
+  blobs:

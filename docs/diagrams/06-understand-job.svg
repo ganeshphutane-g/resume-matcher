@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 406" width="1160" height="406" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1160" height="406" fill="#FFFFFF"/>
+<text x="24" y="30" font-size="17" font-weight="700" fill="#111827" text-anchor="start">6. Understand the job: from a pasted JD to editable criteria</text>
+<rect x="24" y="45" width="18" height="18" rx="4" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<text x="49" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Person</text>
+<rect x="108.4" y="45" width="18" height="18" rx="4" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<text x="133.4" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Backend (Code)</text>
+<rect x="252.00000000000003" y="45" width="18" height="18" rx="4" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<text x="277.0" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">AI (Gemini)</text>
+<rect x="373.40000000000003" y="45" width="18" height="18" rx="4" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<text x="398.40000000000003" y="59" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Database &amp; Files</text>
+<rect x="24" y="86" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="154.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Read</text>
+<polyline points="146,149.5 177,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="86" width="214" height="127" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="108" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="222" y="112" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Paste the JD</text>
+<text x="194" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Full JD or a short brief.</text>
+<polyline points="394,149.5 425,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="86" width="214" height="127" rx="10" fill="#F1EAFE" stroke="#6D3FC8" stroke-width="1.5"/>
+<circle cx="450" cy="108" r="12.5" fill="#6D3FC8"/>
+<text x="450" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="470" y="112" font-size="10.5" font-weight="700" fill="#6D3FC8" text-anchor="start">AI (GEMINI)</text>
+<text x="442" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Turn it into criteria</text>
+<text x="442" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">1 call. Must-haves, nice-to-</text>
+<text x="442" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">haves, location, years,</text>
+<text x="442" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">company type.</text>
+<polyline points="642,149.5 673,149.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="86" width="214" height="127" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="698" cy="108" r="12.5" fill="#4B5563"/>
+<text x="698" y="112.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="718" y="112" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="690" y="140" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Clean in code</text>
+<text x="690" y="162" font-size="12" font-weight="400" fill="#374151" text-anchor="start">At most 8 must-haves and 6</text>
+<text x="690" y="177" font-size="12" font-weight="400" fill="#374151" text-anchor="start">nice-to-haves. Skill names</text>
+<text x="690" y="192" font-size="12" font-weight="400" fill="#374151" text-anchor="start">made standard.</text>
+<rect x="24" y="253" width="122" height="127" rx="10" fill="#1F2937" stroke="#1F2937" stroke-width="1.5"/>
+<text x="85.0" y="321.5" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Edit</text>
+<polyline points="85.0,213 85.0,250" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="146,316.5 177,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="180" y="253" width="214" height="127" rx="10" fill="#E8F0FE" stroke="#2F5FC4" stroke-width="1.5"/>
+<circle cx="202" cy="275" r="12.5" fill="#2F5FC4"/>
+<text x="202" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="222" y="279" font-size="10.5" font-weight="700" fill="#2F5FC4" text-anchor="start">PERSON</text>
+<text x="194" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Recruiter edits</text>
+<text x="194" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Add, remove or change</text>
+<text x="194" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">anything. See how many resumes</text>
+<text x="194" y="359" font-size="12" font-weight="400" fill="#374151" text-anchor="start">match the filters.</text>
+<polyline points="394,316.5 425,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="428" y="253" width="214" height="127" rx="10" fill="#F3F4F6" stroke="#4B5563" stroke-width="1.5"/>
+<circle cx="450" cy="275" r="12.5" fill="#4B5563"/>
+<text x="450" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="470" y="279" font-size="10.5" font-weight="700" fill="#4B5563" text-anchor="start">BACKEND (CODE)</text>
+<text x="442" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Fairness check</text>
+<text x="442" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Gender, age, religion and</text>
+<text x="442" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">similar words are refused with</text>
+<text x="442" y="359" font-size="12" font-weight="400" fill="#374151" text-anchor="start">a reason.</text>
+<polyline points="642,316.5 673,316.5" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="676" y="253" width="214" height="127" rx="10" fill="#E5F5EA" stroke="#23794A" stroke-width="1.5"/>
+<circle cx="698" cy="275" r="12.5" fill="#23794A"/>
+<text x="698" y="279.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="718" y="279" font-size="10.5" font-weight="700" fill="#23794A" text-anchor="start">DATABASE &amp; FILES</text>
+<text x="690" y="307" font-size="14" font-weight="700" fill="#111827" text-anchor="start">Save</text>
+<text x="690" y="329" font-size="12" font-weight="400" fill="#374151" text-anchor="start">A new version each time it</text>
+<text x="690" y="344" font-size="12" font-weight="400" fill="#374151" text-anchor="start">changes.</text>
+</svg>
