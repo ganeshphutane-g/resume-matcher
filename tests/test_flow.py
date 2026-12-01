@@ -234,3 +234,70 @@ def test_one_org_never_sees_another(client):
 def test_query_helper_refuses_sql_without_org_id(org):
     with db.connect() as conn, pytest.raises(ValueError):
         db.q(conn, org["id"], "SELECT * FROM resumes")
+
+
+# ---------------------------------------------------------------- gaps found in the requirements check
+def test_search_only_the_chosen_scope(client):
+    """Functional requirement 3: 'retrieve the best X candidates from the chosen scope'."""
+    a = client.post("/api/resumes/upload", data={"batch": "Campus drive"},
+                    files=[("files", ("c1.docx", docx_bytes(resume(name="Campus One", seed=201)), "x"))]).json()
+    b = client.post("/api/resumes/upload", data={"batch": "Referrals"},
+                    files=[("files", ("r1.docx", docx_bytes(resume(name="Referral One", seed=202)), "x")),
+                           ("files", ("r2.docx", docx_bytes(resume(name="Referral Two", seed=203)), "x"))]).json()
+    assert a["batch"] == "Campus drive" and b["batch"] == "Referrals"
+    drain()
+    batches = {x["batch"]: x["resumes"] for x in client.get("/api/batches").json()}
+    assert batches["Campus drive"] == 1 and batches["Referrals"] == 2
+    role = make_role(client)
+    role["criteria"].update(min_years=None, location=[])
+    client.put(f"/api/roles/{role['id']}/criteria", json=role["criteria"])
+    view = run_search(client, role["id"], batch="Referrals")
+    assert {c["file_name"] for c in view["candidates"]} == {"r1.docx", "r2.docx"}
+    assert view["run"]["batch"] == "Referrals"
+    n = client.post(f"/api/roles/{role['id']}/scope", json={**role["criteria"], "batch": "Campus drive"}).json()
+    assert n["in_scope"] == 1
+
+
+def test_editing_criteria_judges_again(client, fake_ai):
+    """Functional requirement 6: tweak criteria. A changed question needs a new answer; an unchanged one doesn't."""
+    up(client, ("e1.docx", docx_bytes(resume(name="Edit Person", years=7, seed=210))))
+    drain()
+    role = make_role(client)
+    role["criteria"].update(min_years=None, location=[])
+    client.put(f"/api/roles/{role['id']}/criteria", json=role["criteria"])
+    run_search(client, role["id"])
+    before = fake_ai.calls["judge"]
+    role["criteria"]["nice_to_have"] = role["criteria"]["nice_to_have"] + ["Docker"]
+    client.put(f"/api/roles/{role['id']}/criteria", json=role["criteria"])
+    view = run_search(client, role["id"])
+    assert fake_ai.calls["judge"] == before + 1 and view["stats"]["reused"] == 0
+    assert any(e["text"] == "Docker" for e in view["candidates"][0]["evidence"])
+    role["criteria"]["location"] = ["pune", "bengaluru"]        # a filter change does not change the question
+    client.put(f"/api/roles/{role['id']}/criteria", json=role["criteria"])
+    run_search(client, role["id"])
+    assert fake_ai.calls["judge"] == before + 1
+
+
+def test_rank_changes_show_since_the_last_run(client):
+    """Functional requirement 6: 'see what is new since the last run'."""
+    for i in range(3):
+        up(client, (f"k{i}.docx", docx_bytes(resume(name=f"Rank Person{i}", years=7, seed=220 + i))))
+    drain()
+    role = make_role(client)
+    role["criteria"].update(min_years=None, location=[])
+    client.put(f"/api/roles/{role['id']}/criteria", json=role["criteria"])
+    first = run_search(client, role["id"])
+    assert all(c["prev_rank"] is None and not c["is_new"] for c in first["candidates"])
+    last = first["candidates"][-1]
+    for e in last["evidence"]:
+        client.put(f"/api/runs/{first['run']['id']}/candidates/{last['resume_id']}/override",
+                   json={"criterion": e["text"], "score": 2, "note": "seen in interview"})
+    second = run_search(client, role["id"])
+    moved = next(c for c in second["candidates"] if c["resume_id"] == last["resume_id"])
+    assert moved["rank"] == 1 and moved["prev_rank"] == 1          # overrides apply to the old run's view too
+    up(client, ("late.docx", docx_bytes(resume(name="Late Arrival", years=7, seed=230))))
+    drain()
+    third = run_search(client, role["id"])
+    new = [c for c in third["candidates"] if c["is_new"]]
+    assert [c["file_name"] for c in new] == ["late.docx"]
+    assert all(c["prev_rank"] is not None for c in third["candidates"] if not c["is_new"])

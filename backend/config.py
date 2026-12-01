@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     max_top_x: int = 50
     run_worker: bool = True           # start the background worker inside the API process
     worker_threads: int = 4
+    stale_seconds: int = 300          # a job 'processing' this long means its worker died: re-queue it
     daily_ai_calls: int = 2000        # per org, per day
     ai_retry_wait_s: float = 2.0      # first wait when the AI is busy (then 2.5x that), before re-queueing
 

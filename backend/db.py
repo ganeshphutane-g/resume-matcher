@@ -14,8 +14,13 @@ _pool: ConnectionPool | None = None
 
 
 def init_db() -> None:
+    """Create the tables if they are missing. An advisory lock makes several processes starting at once take turns."""
     with psycopg.connect(settings().database_url, autocommit=True) as conn:
-        conn.execute((Path(__file__).parent / "schema.sql").read_text())
+        conn.execute("SELECT pg_advisory_lock(4242)")
+        try:
+            conn.execute((Path(__file__).parent / "schema.sql").read_text())
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(4242)")
 
 
 def _configure(conn) -> None:
@@ -28,7 +33,7 @@ def pool() -> ConnectionPool:
     global _pool
     if _pool is None:
         init_db()
-        _pool = ConnectionPool(settings().database_url, min_size=1, max_size=12, configure=_configure,
+        _pool = ConnectionPool(settings().database_url, min_size=2, max_size=20, configure=_configure,
                                kwargs={"row_factory": dict_row}, open=True)
     return _pool
 

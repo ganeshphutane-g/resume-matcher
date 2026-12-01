@@ -37,7 +37,7 @@ def test_crashed_job_goes_back_to_the_queue(client, org):
     with db.connect() as conn:
         conn.execute("UPDATE resumes SET status='processing', locked_at = now() - interval '10 minutes' "
                      "WHERE org_id = %s", (org["id"],))
-    worker.reset_stale()
+    worker.reset_stale()          # default: 5 minutes
     assert statuses(org["id"]) == ["queued"]
 
 
@@ -90,3 +90,56 @@ def test_daily_limit_makes_jobs_wait(client, org, fake_ai, monkeypatch):
     with db.connect() as conn:
         r = db.q(conn, org["id"], "SELECT status, error FROM resumes WHERE org_id = %(org)s").fetchone()
     assert r["status"] == "queued" and "daily AI limit" in r["error"]
+
+
+def test_a_small_org_is_not_stuck_behind_a_big_one(fake_ai):
+    """Fair turns: the next job goes to the org with the fewest jobs in progress, not simply the oldest job."""
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    from tests.conftest import new_org
+
+    big, small = new_org("Big"), new_org("Small")
+    cb, cs = TestClient(app), TestClient(app)
+    cb.headers.update({"X-Org-Key": big["key"]})
+    cs.headers.update({"X-Org-Key": small["key"]})
+    upload(cb, 6)                    # the big org's 6 jobs arrive first...
+    upload(cs, 1)                    # ...the small org's single job arrives last
+    with db.connect() as conn:
+        first = worker.claim(conn, "resumes")
+    assert str(first["org_id"]) == big["id"]
+    with db.connect() as conn:       # the big org now has one job in progress, the small org none
+        second = worker.claim(conn, "resumes")
+    assert str(second["org_id"]) == small["id"]
+    worker.reset_stale(0)            # hand both rows back
+
+
+def test_every_search_gets_its_first_candidates_early(client, org, fake_ai):
+    """Inside one org, the queue takes the #1 candidate of every search before anyone's #2."""
+    upload(client, 3)
+    drain()
+    ids = []
+    for i in range(2):
+        role = client.post("/api/roles", json={"title": f"Role {i}", "jd_text": f"Must have Python and Django. Role {i}."}).json()
+        role["criteria"].update(min_years=None, location=[], nice_to_have=[f"Skill{i}"])
+        client.put(f"/api/roles/{role['id']}/criteria", json=role["criteria"])
+        ids.append(client.post(f"/api/roles/{role['id']}/runs", json={"top_x": 3}).json()["run_id"])
+    with db.connect() as a, db.connect() as b:
+        first, second = worker.claim(a, "results"), worker.claim(b, "results")
+        assert {str(first["run_id"]), str(second["run_id"])} == set(ids)
+        assert first["seq"] == second["seq"] == 1
+    worker.reset_stale(0)
+
+
+def test_finished_time_is_after_start_time(client, org):
+    upload(client, 1)
+    drain()
+    role = client.post("/api/roles", json={"title": "Timing", "jd_text": "Must have Python and Django please."}).json()
+    role["criteria"].update(min_years=None, location=[])
+    client.put(f"/api/roles/{role['id']}/criteria", json=role["criteria"])
+    client.post(f"/api/roles/{role['id']}/runs", json={"top_x": 3})
+    drain()
+    run2 = client.post(f"/api/roles/{role['id']}/runs", json={"top_x": 3}).json()["run_id"]   # all reused
+    with db.connect() as conn:
+        r = db.q(conn, org["id"], "SELECT finished_at >= created_at AS ok FROM runs WHERE org_id = %(org)s "
+                                  "AND id = %(id)s", {"id": run2}).fetchone()
+    assert r["ok"]

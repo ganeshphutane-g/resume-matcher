@@ -218,23 +218,25 @@ One bad file never stops the others. Each file has its own status, and the batch
 
 ```sql
 UPDATE resumes SET status = 'processing', locked_at = now()
-WHERE id = (SELECT id FROM resumes
-            WHERE status = 'queued' AND next_try_at <= now()
-            ORDER BY created_at
+WHERE id = (SELECT q.id FROM resumes q
+            WHERE q.status = 'queued' AND q.next_try_at <= now()
+            ORDER BY (jobs this org already has in progress), q.created_at
             LIMIT 1
             FOR UPDATE SKIP LOCKED)
 RETURNING *;
 ```
 
-In plain words: "Give me the oldest waiting row that nobody else has locked, and mark it as mine." `SKIP LOCKED` is what lets many workers run at once without two of them taking the same row.
+In plain words: "Give me a waiting row that nobody else has locked, and mark it as mine." The row comes from the org with the fewest jobs already in progress (**fair turns**), and within that org the oldest row goes first. `SKIP LOCKED` is what lets many workers run at once without two of them taking the same row.
 
 **Background process methodology:**
 1. The worker starts together with the backend: one command runs everything.
 2. It runs 4 threads. Each repeats: take the next job, do it, save the result, then take the next one.
 3. **Search jobs go first.** A recruiter waiting on screen matters more than an overnight import.
-4. **AI busy:** the job goes back to `queued` with `next_try_at` a little later. It's retried, not lost.
-5. **Crash safety:** a job stuck in `processing` for over 5 minutes means its worker died, so it goes back to `queued`.
-6. **Nothing finished is lost:** each result is saved the moment it's done.
+4. **Fair turns between orgs.** One company's burst of 30 searches can't make a small company's single search wait behind it.
+   Inside one org, every search's #1 candidate goes before anyone's #2, so each search shows a result within seconds.
+5. **AI busy:** the job goes back to `queued` with `next_try_at` a little later. It's retried, not lost.
+6. **Crash safety:** a job stuck in `processing` for over 5 minutes means its worker died, so it goes back to `queued`.
+7. **Nothing finished is lost:** each result is saved the moment it's done.
 
 > **Say it in one line:** "The status column is the queue: queued means unprocessed, workers lock the next row with SKIP LOCKED, and a crash just puts the row back."
 
@@ -391,6 +393,24 @@ points = (2+2+0)×2 + (1+2) = 11; possible = 3×2×2 + 2×2 = 16; score = 11 ÷ 
 
 Divided out: 2,000 searches a day × 50 candidates is 100,000 judge calls a day, about **1–2 a second on average**, with bursts. One database handles that easily. **The first limit we hit is the AI provider's rate limit**, not our own code.
 
+### Measured at scale (`uv run python -m backend.bench`, 1 Dec 2026)
+
+The load test uses its own database and a stand-in AI made to behave like a real provider: 0.8–2.0 s per call and 5% "busy" answers. It doesn't use the Gemini quota. It runs the API plus one extra worker process, 8 threads each, on an 8 GB laptop.
+
+| Test | Result |
+|---|---|
+| Filter + semantic search, **5,000 resumes** in one org | **24 ms** median, 52 ms p95 (no filters); **14 ms** with location + years filters (1,771 pass) |
+| **Burst: 30 searches at once** (20 candidates each) from one org | All 600 candidates scored, **0 failed**. First result of each search after **1.9 s** (median), each search finished in about 44 s, all done in 50 s |
+| A small org's 5 searches arriving 3 s into that burst | First result **1.4 s**, finished in **13 s**: fair turns stop it waiting behind the big org |
+| Starting a search during the burst | 2.2 s median (0.5 s when the system is quiet) |
+| **Warm re-run** of the 30 searches | 600 of 600 answers reused, **0 AI calls**, 2.2 s for all 30 |
+| **Worker killed with `kill -9`** mid-search (10 searches, 200 candidates) | **200 of 200 finished, 0 lost**. The 8 jobs it was holding went back to the queue and were redone |
+
+What the load test found (and fixed, with tests):
+1. **First results came late.** Inside one org the queue served searches one after another, so the 30th search waited about a minute for its first result. Now every search's #1 candidate goes before anyone's #2: first result 65 s → 1.9 s.
+2. **The fair-turns query was too slow.** It recounted in-progress jobs for every waiting row, and with too few database connections, starting a search took 8 s. Now it counts once per claim and the pool is larger: 8.4 s → 2.2 s.
+3. **The daily AI cap stopped the load test** after 2,000 calls. That is the cap working as designed.
+
 **Steps, in order, only when the numbers say so:**
 
 | Step | When | What |
@@ -401,7 +421,6 @@ Divided out: 2,000 searches a day × 50 candidates is 100,000 judge calls a day,
 | 4. Shared file storage | More than one machine | Move `uploads/` to S3 or Cloudflare R2 |
 | 5. Dedicated queue | Above ~50 jobs a second | Redis, RabbitMQ or SQS instead of the status column |
 | 6. Vector index (HNSW) | One org above ~50,000 resumes | Faster approximate search; today an exact scan takes milliseconds |
-| 7. Fair turns between orgs | One big org's import slows others | Workers take jobs round-robin by org |
 
 **If load grew 10×, the first thing to change:** a paid AI tier plus more workers. The database comes later.
 

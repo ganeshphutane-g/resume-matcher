@@ -867,21 +867,23 @@ hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
 </table></div>
 <p><strong>How a worker takes the next job (the pointer):</strong></p>
 <pre><code class="language-sql">UPDATE resumes SET status = 'processing', locked_at = now()
-WHERE id = (SELECT id FROM resumes
-            WHERE status = 'queued' AND next_try_at &lt;= now()
-            ORDER BY created_at
+WHERE id = (SELECT q.id FROM resumes q
+            WHERE q.status = 'queued' AND q.next_try_at &lt;= now()
+            ORDER BY (jobs this org already has in progress), q.created_at
             LIMIT 1
             FOR UPDATE SKIP LOCKED)
 RETURNING *;
 </code></pre>
-<p>In plain words: "Give me the oldest waiting row that nobody else has locked, and mark it as mine." <code>SKIP LOCKED</code> is what lets many workers run at once without two of them taking the same row.</p>
+<p>In plain words: "Give me a waiting row that nobody else has locked, and mark it as mine." The row comes from the org with the fewest jobs already in progress (<strong>fair turns</strong>), and within that org the oldest row goes first. <code>SKIP LOCKED</code> is what lets many workers run at once without two of them taking the same row.</p>
 <p><strong>Background process methodology:</strong>
 1. The worker starts together with the backend: one command runs everything.
 2. It runs 4 threads. Each repeats: take the next job, do it, save the result, then take the next one.
 3. <strong>Search jobs go first.</strong> A recruiter waiting on screen matters more than an overnight import.
-4. <strong>AI busy:</strong> the job goes back to <code>queued</code> with <code>next_try_at</code> a little later. It's retried, not lost.
-5. <strong>Crash safety:</strong> a job stuck in <code>processing</code> for over 5 minutes means its worker died, so it goes back to <code>queued</code>.
-6. <strong>Nothing finished is lost:</strong> each result is saved the moment it's done.</p>
+4. <strong>Fair turns between orgs.</strong> One company's burst of 30 searches can't make a small company's single search wait behind it.
+   Inside one org, every search's #1 candidate goes before anyone's #2, so each search shows a result within seconds.
+5. <strong>AI busy:</strong> the job goes back to <code>queued</code> with <code>next_try_at</code> a little later. It's retried, not lost.
+6. <strong>Crash safety:</strong> a job stuck in <code>processing</code> for over 5 minutes means its worker died, so it goes back to <code>queued</code>.
+7. <strong>Nothing finished is lost:</strong> each result is saved the moment it's done.</p>
 <blockquote>
 <p><strong>Say it in one line:</strong> "The status column is the queue: queued means unprocessed, workers lock the next row with SKIP LOCKED, and a crash just puts the row back."</p>
 </blockquote>
@@ -1619,6 +1621,46 @@ points = (2+2+0)×2 + (1+2) = 11; possible = 3×2×2 + 2×2 = 16; score = 11 ÷ 
 - Hundreds of orgs, a few hundred to a few thousand resumes each.
 - Hundreds to thousands of searches a day.</p>
 <p>Divided out: 2,000 searches a day × 50 candidates is 100,000 judge calls a day, about <strong>1–2 a second on average</strong>, with bursts. One database handles that easily. <strong>The first limit we hit is the AI provider's rate limit</strong>, not our own code.</p>
+<h3>Measured at scale (<code>uv run python -m backend.bench</code>, 1 Dec 2026)</h3>
+<p>The load test uses its own database and a stand-in AI made to behave like a real provider: 0.8–2.0 s per call and 5% "busy" answers. It doesn't use the Gemini quota. It runs the API plus one extra worker process, 8 threads each, on an 8 GB laptop.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Filter + semantic search, <strong>5,000 resumes</strong> in one org</td>
+<td><strong>24 ms</strong> median, 52 ms p95 (no filters); <strong>14 ms</strong> with location + years filters (1,771 pass)</td>
+</tr>
+<tr>
+<td><strong>Burst: 30 searches at once</strong> (20 candidates each) from one org</td>
+<td>All 600 candidates scored, <strong>0 failed</strong>. First result of each search after <strong>1.9 s</strong> (median), each search finished in about 44 s, all done in 50 s</td>
+</tr>
+<tr>
+<td>A small org's 5 searches arriving 3 s into that burst</td>
+<td>First result <strong>1.4 s</strong>, finished in <strong>13 s</strong>: fair turns stop it waiting behind the big org</td>
+</tr>
+<tr>
+<td>Starting a search during the burst</td>
+<td>2.2 s median (0.5 s when the system is quiet)</td>
+</tr>
+<tr>
+<td><strong>Warm re-run</strong> of the 30 searches</td>
+<td>600 of 600 answers reused, <strong>0 AI calls</strong>, 2.2 s for all 30</td>
+</tr>
+<tr>
+<td><strong>Worker killed with <code>kill -9</code></strong> mid-search (10 searches, 200 candidates)</td>
+<td><strong>200 of 200 finished, 0 lost</strong>. The 8 jobs it was holding went back to the queue and were redone</td>
+</tr>
+</tbody>
+</table></div>
+<p>What the load test found (and fixed, with tests):
+1. <strong>First results came late.</strong> Inside one org the queue served searches one after another, so the 30th search waited about a minute for its first result. Now every search's #1 candidate goes before anyone's #2: first result 65 s → 1.9 s.
+2. <strong>The fair-turns query was too slow.</strong> It recounted in-progress jobs for every waiting row, and with too few database connections, starting a search took 8 s. Now it counts once per claim and the pool is larger: 8.4 s → 2.2 s.
+3. <strong>The daily AI cap stopped the load test</strong> after 2,000 calls. That is the cap working as designed.</p>
 <p><strong>Steps, in order, only when the numbers say so:</strong></p>
 <div class="tw"><table>
 <thead>
@@ -1658,11 +1700,6 @@ points = (2+2+0)×2 + (1+2) = 11; possible = 3×2×2 + 2×2 = 16; score = 11 ÷ 
 <td>6. Vector index (HNSW)</td>
 <td>One org above ~50,000 resumes</td>
 <td>Faster approximate search; today an exact scan takes milliseconds</td>
-</tr>
-<tr>
-<td>7. Fair turns between orgs</td>
-<td>One big org's import slows others</td>
-<td>Workers take jobs round-robin by org</td>
 </tr>
 </tbody>
 </table></div>

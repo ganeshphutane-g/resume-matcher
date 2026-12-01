@@ -59,7 +59,7 @@ def start_run(conn, org_id, role: dict, top_x: int, top_y: int, batch: str | Non
                {"role": role["id"], "c": Jsonb(c), "h": chash, "x": top_x, "y": top_y, "batch": batch,
                 "n": count_in_scope(conn, org_id, c, batch), "et": etok}).fetchone()
     queued = 0
-    for cand in cands:
+    for seq, cand in enumerate(cands, 1):
         is_new = bool(prev) and cand["id"] not in seen
         saved = db.q(conn, org_id, "SELECT evidence, score FROM results WHERE org_id = %(org)s AND resume_id = %(r)s "
                                    "AND criteria_hash = %(h)s AND status = 'done' ORDER BY updated_at DESC LIMIT 1",
@@ -72,11 +72,11 @@ def start_run(conn, org_id, role: dict, top_x: int, top_y: int, batch: str | Non
                   "ev": Jsonb(saved["evidence"]), "score": saved["score"]})
         else:
             queued += 1
-            db.q(conn, org_id, "INSERT INTO results (org_id, run_id, resume_id, criteria_hash, similarity, is_new) "
-                               "VALUES (%(org)s, %(run)s, %(r)s, %(h)s, %(sim)s, %(new)s)",
-                 {"run": run["id"], "r": cand["id"], "h": chash, "sim": cand["similarity"], "new": is_new})
+            db.q(conn, org_id, "INSERT INTO results (org_id, run_id, resume_id, criteria_hash, similarity, is_new, seq) "
+                               "VALUES (%(org)s, %(run)s, %(r)s, %(h)s, %(sim)s, %(new)s, %(seq)s)",
+                 {"run": run["id"], "r": cand["id"], "h": chash, "sim": cand["similarity"], "new": is_new, "seq": seq})
     if not queued:
-        db.q(conn, org_id, "UPDATE runs SET status = 'done', finished_at = now() WHERE org_id = %(org)s AND id = %(run)s",
+        db.q(conn, org_id, "UPDATE runs SET status = 'done', finished_at = clock_timestamp() WHERE org_id = %(org)s AND id = %(run)s",
              {"run": run["id"]})
     db.audit(conn, org_id, actor, "run.started", run["id"], {"role": str(role["id"]), "candidates": len(cands),
                                                              "to_judge": queued, "reused": len(cands) - queued})
@@ -112,7 +112,7 @@ def judge(row: dict) -> None:
 
 
 def finish_run_if_done(conn, org_id, run_id) -> None:
-    db.q(conn, org_id, "UPDATE runs SET status = 'done', finished_at = now() WHERE org_id = %(org)s AND id = %(run)s "
+    db.q(conn, org_id, "UPDATE runs SET status = 'done', finished_at = clock_timestamp() WHERE org_id = %(org)s AND id = %(run)s "
                        "AND status = 'running' AND NOT EXISTS (SELECT 1 FROM results WHERE org_id = %(org)s "
                        "AND run_id = %(run)s AND status IN ('queued', 'processing'))", {"run": run_id})
 

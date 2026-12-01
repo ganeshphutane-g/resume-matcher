@@ -1,7 +1,10 @@
 """A stand-in for Gemini, used by the tests and for running the app without an API key (AI_PROVIDER=fake).
 It reads the text with simple rules, so it is predictable. It is not a real AI: never use it for real ranking."""
 import hashlib
+import os
+import random
 import re
+import time
 
 from backend import facts
 from backend.ai import AIBusy, AIFailed, normalise
@@ -22,9 +25,15 @@ class FakeAI:
         self.calls = {"profile": 0, "criteria": 0, "judge": 0, "embed": 0}
         self.busy = False
         self.broken = False
+        # For load tests: behave like a real provider, slow and sometimes busy.
+        lat = os.environ.get("FAKE_AI_LATENCY", "")
+        self.latency = tuple(float(x) for x in lat.split(",")) if lat else None
+        self.busy_rate = float(os.environ.get("FAKE_AI_BUSY_RATE", "0"))
 
     def _check(self, kind):
-        if self.busy:
+        if self.latency and kind != "embed":
+            time.sleep(random.uniform(*self.latency))
+        if self.busy or (self.busy_rate and kind != "embed" and random.random() < self.busy_rate):
             raise AIBusy("AI busy (fake)")
         if self.broken:
             raise AIFailed("the AI did not return valid JSON (fake)")

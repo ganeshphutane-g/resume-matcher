@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS results (
   resume_id      uuid NOT NULL REFERENCES resumes(id) ON DELETE CASCADE,
   criteria_hash  text NOT NULL,
   similarity     real NOT NULL,
+  seq            int NOT NULL DEFAULT 1,        -- position in this search: #1 candidates of every search go first
   is_new         boolean NOT NULL DEFAULT false,
   status         text NOT NULL DEFAULT 'queued',
   error          text,
@@ -94,6 +95,7 @@ CREATE TABLE IF NOT EXISTS results (
 );
 CREATE INDEX IF NOT EXISTS results_queue ON results (status, next_try_at);
 CREATE INDEX IF NOT EXISTS results_cache ON results (org_id, resume_id, criteria_hash);
+CREATE INDEX IF NOT EXISTS results_org ON results (org_id, status);
 
 CREATE TABLE IF NOT EXISTS overrides (
   org_id     uuid NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,

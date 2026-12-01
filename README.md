@@ -3,11 +3,18 @@
 Upload resumes, paste a job description, and get a ranked shortlist of your own candidates, with the evidence
 behind every score. Several companies (orgs) share the app; each sees only its own data.
 
-The design, with diagrams, is in [docs/DESIGN.md](docs/DESIGN.md) (open [docs/DESIGN.html](docs/DESIGN.html) in a browser).
+## Documents
+
+| Document | What's in it |
+|---|---|
+| [docs/DESIGN.md](docs/DESIGN.md) ([HTML with diagrams](docs/DESIGN.html)) | Architecture, tech stack, AI choice, tokens and cost, data model, every flow, queue, scaling, trade-offs, measured results |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Every line of the brief → where it's built → the test or measurement that proves it |
+| [docs/DEFENCE.md](docs/DEFENCE.md) | 33 likely interview questions with short answers |
+| [docs/DEMO.md](docs/DEMO.md) | 8-minute demo runbook, plus what to do if something goes wrong |
 
 ## Stack
 
-React (Vite) · Python + FastAPI · PostgreSQL + pgvector · Google Gemini (Flash-Lite + gemini-embedding-001)
+React (Vite) · Python + FastAPI · PostgreSQL + pgvector · Google Gemini (3.1 Flash-Lite + gemini-embedding-001)
 
 ## Run it
 
@@ -49,7 +56,7 @@ Login is out of scope in the brief, so the org key stands in for it.
 uv run pytest -q
 ```
 
-43 tests. They use a separate database (`matcher_test`) and the stand-in AI, so they are fast and free.
+58 tests. They use a separate database (`matcher_test`) and the stand-in AI, so they are fast and free.
 
 ## Folders
 
@@ -61,6 +68,20 @@ frontend/  src/pages: Library, Roles (criteria + search), Results, Shared (hirin
 tests/     unit tests, queue tests, end-to-end flow tests
 docs/      DESIGN.md, DESIGN.html, diagrams/
 ```
+
+## Load test
+
+```bash
+uv run python -m backend.bench
+```
+
+This uses its own database (`matcher_bench`) and a slow, flaky stand-in AI, never the Gemini quota. It seeds 5,000 + 300 resumes, then measures:
+- retrieval time;
+- a burst of 35 searches;
+- a warm re-run;
+- a worker killed mid-search.
+
+Results go to `data/bench/simple-results.json`; the numbers are in DESIGN.md §15.
 
 ## Scaling up
 

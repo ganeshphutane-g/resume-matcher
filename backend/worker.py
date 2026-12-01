@@ -15,16 +15,20 @@ from backend.validate import BadFile
 
 log = logging.getLogger("worker")
 MAX_ATTEMPTS = 3
-STALE_MINUTES = 5
 
 
 def claim(conn, table: str) -> dict | None:
-    """Take the next job: the oldest queued row nobody else has locked (FOR UPDATE SKIP LOCKED)."""
-    order = "created_at" if table == "resumes" else "updated_at"
+    """Take the next job, one nobody else holds (FOR UPDATE SKIP LOCKED). The order is:
+      1. fair turns: the org with the fewest jobs in progress first, so one org's burst can't block another;
+      2. for searches, every search's #1 candidate before anyone's #2, so each search shows results early;
+      3. then the oldest job."""
+    order = "q.created_at" if table == "resumes" else "q.seq, q.updated_at"
     return conn.execute(
+        f"WITH busy AS (SELECT org_id, count(*) AS n FROM {table} WHERE status = 'processing' GROUP BY org_id) "
         f"UPDATE {table} SET status = 'processing', locked_at = now(), attempts = attempts + 1 "
-        f"WHERE id = (SELECT id FROM {table} WHERE status = 'queued' AND next_try_at <= now() "
-        f"ORDER BY {order} LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *").fetchone()
+        f"WHERE id = (SELECT q.id FROM {table} q LEFT JOIN busy b ON b.org_id = q.org_id "
+        f"WHERE q.status = 'queued' AND q.next_try_at <= now() "
+        f"ORDER BY coalesce(b.n, 0), {order} LIMIT 1 FOR UPDATE OF q SKIP LOCKED) RETURNING *").fetchone()
 
 
 def _requeue(table: str, row: dict, error: str, delay_s: int, count_attempt: bool) -> None:
@@ -59,13 +63,14 @@ def run_once() -> bool:
     return False
 
 
-def reset_stale() -> int:
-    """A job stuck in 'processing' for 5 minutes means its worker died: put it back in the queue."""
+def reset_stale(seconds: int | None = None) -> int:
+    """A job stuck in 'processing' for too long (5 minutes by default) means its worker died: put it back."""
+    secs = settings().stale_seconds if seconds is None else seconds
     n = 0
     with db.connect() as conn:
         for table in ("results", "resumes"):
             n += conn.execute(f"UPDATE {table} SET status = 'queued', locked_at = NULL WHERE status = 'processing' "
-                              f"AND locked_at < now() - make_interval(mins => %s)", (STALE_MINUTES,)).rowcount
+                              f"AND locked_at <= now() - make_interval(secs => %s)", (secs,)).rowcount
     return n
 
 
@@ -73,7 +78,7 @@ def _loop(stop: threading.Event) -> None:
     last_sweep = 0.0
     while not stop.is_set():
         try:
-            if time.time() - last_sweep > 60:
+            if time.time() - last_sweep > min(60, settings().stale_seconds):
                 reset_stale()
                 last_sweep = time.time()
             if not run_once():
