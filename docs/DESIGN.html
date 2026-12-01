@@ -206,7 +206,7 @@ hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
 </tr>
 <tr>
 <td>AI</td>
-<td><strong>Google Gemini API</strong></td>
+<td><strong>Google Gemini API</strong> (3.1 Flash-Lite + gemini-embedding-001)</td>
 <td>One key gives both models we need (section 4)</td>
 <td>See section 4</td>
 </tr>
@@ -235,7 +235,7 @@ hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
 </thead>
 <tbody>
 <tr>
-<td><strong>Gemini 2.5 Flash-Lite</strong></td>
+<td><strong>Gemini 3.1 Flash-Lite</strong> (<code>gemini-3.1-flash-lite</code>)</td>
 <td>LLM (reads and writes text)</td>
 <td>1. Resume → profile JSON  2. JD → criteria JSON  3. Judge a candidate against the criteria</td>
 <td>1 per resume, 1 per JD, 1 per candidate per search</td>
@@ -249,24 +249,33 @@ hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
 </tbody>
 </table></div>
 <p><strong>Does the LLM also make the embeddings?</strong> No. An LLM produces text. An embedding model produces a list of numbers that captures meaning. They are different models. Google offers both through <strong>the same API key</strong>, so it is still one account and one bill.</p>
-<h3>Why Gemini Flash-Lite</h3>
+<h3>Why Gemini 3.1 Flash-Lite</h3>
 <ul>
-<li><strong>Cheap:</strong> $0.10 per 1 million input tokens, $0.40 per 1 million output tokens (paid tier). There is also a free tier.</li>
-<li><strong>Fast,</strong> and it can be told to <strong>answer only in JSON</strong>, which our code can check.</li>
+<li><strong>Cheap:</strong> $0.25 per 1 million input tokens, $1.50 per 1 million output tokens (paid tier, checked 1 Dec 2026). There is also a <strong>free tier</strong>, which is what the demo uses.</li>
+<li><strong>Fast:</strong> about 1.5–3.5 seconds per call in our tests. It can be told to <strong>answer only in JSON</strong>, which our code checks.</li>
 <li><strong>Has an embedding model on the same key.</strong> (Groq, for example, has no embedding model.)</li>
+<li><strong>No hidden "thinking" tokens</strong> by default: we measured it. Output tokens are only the JSON we asked for.</li>
 </ul>
-<h3>Why not the others</h3>
+<p><strong>Why not the models next to it:</strong></p>
 <div class="tw"><table>
 <thead>
 <tr>
 <th>Option</th>
-<th>Why not</th>
+<th>What we found</th>
 </tr>
 </thead>
 <tbody>
 <tr>
+<td>Gemini 2.5 Flash-Lite (cheaper, $0.10 / $0.40)</td>
+<td>Google returns "no longer available to new users" for new API keys. We tested this on 1 Dec 2026.</td>
+</tr>
+<tr>
+<td>Gemini 3.5 Flash-Lite</td>
+<td>Works, but costs more ($0.30 / $2.50) and returned "high demand" errors when we tried it</td>
+</tr>
+<tr>
 <td>GPT-4o, Claude, Gemini Pro</td>
-<td>Better at deep reasoning, but 10–30× the price. Filling a small JSON form doesn't need that.</td>
+<td>Better at deep reasoning, but many times the price. Filling a small JSON form doesn't need that.</td>
 </tr>
 <tr>
 <td>Groq (free, fast)</td>
@@ -282,6 +291,7 @@ hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
 </tr>
 </tbody>
 </table></div>
+<p>The model name is one setting (<code>LLM_MODEL</code>), so switching later is a one-line change.</p>
 <h3>What "slow, rate-limited, paid per token" means for us</h3>
 <div class="tw"><table>
 <thead>
@@ -300,7 +310,7 @@ hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
 <tr>
 <td>Rate-limited</td>
 <td>Google allows only so many calls per minute and per day</td>
-<td>If Google says "too many requests", the worker waits and tries again</td>
+<td>If Google says "too many requests" (429) or "high demand" (503), the worker waits and tries again</td>
 </tr>
 <tr>
 <td>Paid per token</td>
@@ -309,14 +319,15 @@ hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
 </tr>
 </tbody>
 </table></div>
+<p>We saw all three for real: importing 63 resumes on the free tier hit several 503 and 429 answers. Those jobs waited and retried, and <strong>none failed</strong>.</p>
 <blockquote>
 <p><strong>Say it in one line:</strong> "One cheap, fast model for reading and judging, one embedding model for meaning-based search, same provider, same key."</p>
 </blockquote>
 <hr />
 <h2>5. Tokens and cost</h2>
 <h3>What a token is</h3>
-<p>A token is a small piece of text, about <strong>4 characters or ¾ of a word</strong>. A two-page resume is about 700 words, which is about <strong>1,000 tokens</strong>. <strong>Input tokens</strong> are what we send (instructions + resume). <strong>Output tokens</strong> are what the model writes back (the JSON). Output costs 4× more, so we keep answers short.</p>
-<h3>Tokens per AI call (estimated)</h3>
+<p>A token is a small piece of text, about <strong>4 characters or ¾ of a word</strong>. A two-page resume is about 700 words, which is about <strong>1,000 tokens</strong>. <strong>Input tokens</strong> are what we send (instructions + resume). <strong>Output tokens</strong> are what the model writes back (the JSON). Output costs 6× more, so we keep answers short.</p>
+<h3>Tokens per AI call: measured on the real model (1 Dec 2026)</h3>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -328,76 +339,82 @@ hr{border:0;border-top:1px solid #E5E7EB;margin:32px 0}a{color:#2F5FC4}
 </thead>
 <tbody>
 <tr>
-<td>Resume → profile</td>
-<td>~1,400 (300 instructions + ~1,100 resume)</td>
+<td>Resume → profile + vector</td>
+<td>~510</td>
 <td>~250</td>
-<td>$0.00024</td>
-</tr>
-<tr>
-<td>Resume summary → vector</td>
-<td>~150</td>
-<td>—</td>
-<td>$0.00002</td>
+<td>$0.0005</td>
 </tr>
 <tr>
 <td>JD → criteria</td>
-<td>~900</td>
-<td>~200</td>
-<td>$0.00017</td>
+<td>~600</td>
+<td>~150</td>
+<td>$0.0004</td>
 </tr>
 <tr>
-<td>Judge one candidate</td>
-<td>~1,600 (instructions + criteria + resume)</td>
-<td>~450</td>
-<td>$0.00034</td>
+<td>Judge one candidate (9 criteria)</td>
+<td>~530</td>
+<td>~420</td>
+<td>$0.00077</td>
 </tr>
 </tbody>
 </table></div>
-<p>Prices used: Flash-Lite $0.10 in / $0.40 out per 1M tokens; embeddings $0.15 per 1M tokens. ₹ at about ₹85 per $.</p>
+<p>The sample resumes are about one page. A real two-page resume roughly doubles the input tokens, adding about $0.00013 per call.</p>
+<p>Prices: Flash-Lite $0.25 in / $1.50 out per 1M tokens; embeddings $0.15 per 1M tokens. ₹ at about ₹85 per $.</p>
 <h3>What that means in money</h3>
 <div class="tw"><table>
 <thead>
 <tr>
 <th>Action</th>
+<th>Measured or worked out</th>
 <th>Cost</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Import 1 resume</td>
-<td>≈ $0.00026 (≈ ₹0.02)</td>
+<td>measured</td>
+<td>≈ $0.0005 (≈ ₹0.04)</td>
 </tr>
 <tr>
 <td>Import 1,000 resumes</td>
-<td>≈ $0.26 (≈ ₹22)</td>
+<td>worked out</td>
+<td>≈ $0.50 (≈ ₹42)</td>
 </tr>
 <tr>
-<td>One new search, checking 50 candidates</td>
-<td>≈ $0.017 (≈ ₹1.50)</td>
+<td>One new search, 20 candidates</td>
+<td><strong>measured: 20 calls, 19,063 tokens</strong></td>
+<td><strong>$0.0153 (≈ ₹1.30)</strong></td>
+</tr>
+<tr>
+<td>One new search, 50 candidates</td>
+<td>worked out</td>
+<td>≈ $0.038 (≈ ₹3.30)</td>
 </tr>
 <tr>
 <td>Same search again, nothing changed</td>
-<td><strong>$0</strong> (all answers reused)</td>
+<td><strong>measured: 0 AI calls, 0.6 s</strong></td>
+<td><strong>$0</strong></td>
 </tr>
 <tr>
 <td>Same search after 5 new resumes arrived</td>
-<td>≈ $0.002 (only the 5 new ones)</td>
+<td>worked out</td>
+<td>≈ $0.004 (only the 5 new ones)</td>
 </tr>
 <tr>
-<td>One recruiter, 10 new searches a day, 22 days</td>
-<td>≈ $3.70 a month (≈ ₹320)</td>
+<td>One recruiter, 10 new searches of 20 a day, 22 days</td>
+<td>worked out</td>
+<td>≈ $3.40 a month (≈ ₹290)</td>
 </tr>
 </tbody>
 </table></div>
-<p>If a seat sells for, say, ₹2,500 a month, AI costs about 13% of it in a heavy month, less with re-runs. On the free tier it costs nothing until the daily limit.</p>
+<p>If a seat sells for, say, ₹2,500 a month, AI is about 12% of it in a busy month, and less with re-runs. On the free tier it costs nothing until the daily limit.</p>
 <p><strong>How we keep it predictable:</strong>
-1. X (candidates checked per search) is capped at 50.
+1. X (candidates checked per search) is capped at 50; the screen starts at 20.
 2. Every answer is saved and reused.
 3. Each org has a daily limit on AI calls. Past it, new jobs wait until tomorrow and the recruiter is told.
-4. Every call records its real token count, so each search shows its actual cost.</p>
-<p>These are estimates. The app shows the real numbers after each search.</p>
+4. Every call records its real token count, so each search shows its actual cost on screen.</p>
 <blockquote>
-<p><strong>Say it in one line:</strong> "About ₹1.50 for a new search of 50, nothing for a repeat, and a hard daily cap per company."</p>
+<p><strong>Say it in one line:</strong> "About ₹1.30 for a new search of 20, nothing for a repeat, and a hard daily cap per company."</p>
 </blockquote>
 <hr />
 <h2>6. Data model</h2>
@@ -1710,7 +1727,32 @@ points = (2+2+0)×2 + (1+2) = 11; possible = 3×2×2 + 2×2 = 16; score = 11 ÷ 
 </tbody>
 </table></div>
 <hr />
-<h2>17. What is not built (on purpose)</h2>
+<h2>17. What testing with the real model found (and fixed)</h2>
+<p>Running the real model on 63 resumes showed three things the tests with the stand-in AI couldn't:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Found</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Correct short quotes like "python" or "aws" were thrown away: the quote check wanted at least 8 characters, so 19 of 54 scores dropped to 0</td>
+<td>A quote is accepted when each piece of it is in the resume as whole words. 8 new tests. After the fix: 0 wrongly rejected.</td>
+</tr>
+<tr>
+<td>The model read "we are a fintech product company" as a filter on <strong>candidates</strong>, cutting the pool from 22 to 14</td>
+<td>The prompt now says company type filters only apply when the JD asks for candidates from such companies. The recruiter also sees the live count and can edit.</td>
+</tr>
+<tr>
+<td>Saved answers from before the fix would have been reused</td>
+<td>Saved answers carry a version number. Changing the prompt or the scoring rules bumps it, so stale answers are never reused.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The lesson: <strong>test with the real model</strong>. A stand-in proves the plumbing, not the judgement.</p>
+<h2>18. What is not built (on purpose)</h2>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -1742,7 +1784,7 @@ points = (2+2+0)×2 + (1+2) = 11; possible = 3×2×2 + 2×2 = 16; score = 11 ÷ 
 </tbody>
 </table></div>
 <hr />
-<h2>18. Likely questions, short answers</h2>
+<h2>19. Likely questions, short answers</h2>
 <ul>
 <li><strong>Why not send every resume to the AI?</strong> Cost and time would grow with the library: 5,000 resumes = 5,000 calls per search. Filters + semantic search shrink it to X first.</li>
 <li><strong>Why save answers by resume + criteria and not by JD?</strong> Re-running the same role then costs nothing, and only new resumes cost money.</li>
@@ -1753,7 +1795,7 @@ points = (2+2+0)×2 + (1+2) = 11; possible = 3×2×2 + 2×2 = 16; score = 11 ÷ 
 <li><strong>Where does it break first at 10×?</strong> The AI provider's rate limits. Paid tier and more workers first.</li>
 </ul>
 <hr />
-<h2>19. Glossary</h2>
+<h2>20. Glossary</h2>
 <div class="tw"><table>
 <thead>
 <tr>

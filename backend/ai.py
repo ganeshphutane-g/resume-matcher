@@ -1,5 +1,5 @@
 """Talking to the AI (Gemini). Two models through one API key:
-  * Flash-Lite (an LLM): reads text, answers in JSON
+  * Gemini 3.1 Flash-Lite (an LLM): reads text, answers in JSON
   * gemini-embedding-001: turns text into 768 numbers for semantic search
 """
 import json
@@ -61,7 +61,7 @@ class GeminiClient:
             data = self._post(f"{BASE}/{self.s.llm_model}:generateContent", body)
             usage = data.get("usageMetadata", {})
             tin += usage.get("promptTokenCount", 0)
-            tout += usage.get("candidatesTokenCount", 0)
+            tout += usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0)   # thinking is billed too
             try:
                 text = data["candidates"][0]["content"]["parts"][0]["text"]
                 return json.loads(text), tin, tout

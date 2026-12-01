@@ -52,7 +52,7 @@ Why the API and the worker are separate: AI calls take seconds. If the API waite
 | Background jobs | **A `status` column in the database + a worker loop** | No extra software; a job and its result are saved together | Redis / RabbitMQ / Celery are extra systems we don't need at this size (see section 12) |
 | File reading | **pypdf, python-docx** | Free, standard | Paid parsing services cost money per page |
 | Encryption | **cryptography (Fernet)** | One line to encrypt, one to decrypt; AES with a tamper check | Writing our own encryption is never a good idea |
-| AI | **Google Gemini API** | One key gives both models we need (section 4) | See section 4 |
+| AI | **Google Gemini API** (3.1 Flash-Lite + gemini-embedding-001) | One key gives both models we need (section 4) | See section 4 |
 | Tests | **pytest** | Standard, simple | |
 
 > **Say it in one line:** "Four well-known tools: React, FastAPI, Postgres with pgvector, and one AI provider. Nothing that a single developer can't run and explain."
@@ -65,33 +65,40 @@ Why the API and the worker are separate: AI calls take seconds. If the API waite
 
 | Model | Kind | What we use it for | Calls |
 |---|---|---|---|
-| **Gemini 2.5 Flash-Lite** | LLM (reads and writes text) | 1. Resume → profile JSON  2. JD → criteria JSON  3. Judge a candidate against the criteria | 1 per resume, 1 per JD, 1 per candidate per search |
+| **Gemini 3.1 Flash-Lite** (`gemini-3.1-flash-lite`) | LLM (reads and writes text) | 1. Resume → profile JSON  2. JD → criteria JSON  3. Judge a candidate against the criteria | 1 per resume, 1 per JD, 1 per candidate per search |
 | **gemini-embedding-001** | Embedding model (text → numbers) | Turns a resume summary or a job into 768 numbers for semantic search | 1 per resume, 1 per search |
 
 **Does the LLM also make the embeddings?** No. An LLM produces text. An embedding model produces a list of numbers that captures meaning. They are different models. Google offers both through **the same API key**, so it is still one account and one bill.
 
-### Why Gemini Flash-Lite
+### Why Gemini 3.1 Flash-Lite
 
-- **Cheap:** $0.10 per 1 million input tokens, $0.40 per 1 million output tokens (paid tier). There is also a free tier.
-- **Fast,** and it can be told to **answer only in JSON**, which our code can check.
+- **Cheap:** $0.25 per 1 million input tokens, $1.50 per 1 million output tokens (paid tier, checked 1 Dec 2026). There is also a **free tier**, which is what the demo uses.
+- **Fast:** about 1.5–3.5 seconds per call in our tests. It can be told to **answer only in JSON**, which our code checks.
 - **Has an embedding model on the same key.** (Groq, for example, has no embedding model.)
+- **No hidden "thinking" tokens** by default: we measured it. Output tokens are only the JSON we asked for.
 
-### Why not the others
+**Why not the models next to it:**
 
-| Option | Why not |
+| Option | What we found |
 |---|---|
-| GPT-4o, Claude, Gemini Pro | Better at deep reasoning, but 10–30× the price. Filling a small JSON form doesn't need that. |
+| Gemini 2.5 Flash-Lite (cheaper, $0.10 / $0.40) | Google returns "no longer available to new users" for new API keys. We tested this on 1 Dec 2026. |
+| Gemini 3.5 Flash-Lite | Works, but costs more ($0.30 / $2.50) and returned "high demand" errors when we tried it |
+| GPT-4o, Claude, Gemini Pro | Better at deep reasoning, but many times the price. Filling a small JSON form doesn't need that. |
 | Groq (free, fast) | No embedding model, so we would need a second provider. |
 | Run an open model ourselves (Llama, Qwen) | Needs a GPU server that costs money every hour, even when nobody searches. |
 | No AI at all (keywords only) | Free, but misses meaning ("led a team of 4" = mentoring) and can't judge or quote evidence. |
+
+The model name is one setting (`LLM_MODEL`), so switching later is a one-line change.
 
 ### What "slow, rate-limited, paid per token" means for us
 
 | The brief says | Meaning | What we do |
 |---|---|---|
 | Slow | One call takes 1–5 seconds | Calls happen in the background worker; the page shows results as they arrive |
-| Rate-limited | Google allows only so many calls per minute and per day | If Google says "too many requests", the worker waits and tries again |
+| Rate-limited | Google allows only so many calls per minute and per day | If Google says "too many requests" (429) or "high demand" (503), the worker waits and tries again |
 | Paid per token | We pay for every token we send and receive | Short prompts, small JSON answers, and every answer is saved so it is never paid for twice |
+
+We saw all three for real: importing 63 resumes on the free tier hit several 503 and 429 answers. Those jobs waited and retried, and **none failed**.
 
 > **Say it in one line:** "One cheap, fast model for reading and judging, one embedding model for meaning-based search, same provider, same key."
 
@@ -101,41 +108,41 @@ Why the API and the worker are separate: AI calls take seconds. If the API waite
 
 ### What a token is
 
-A token is a small piece of text, about **4 characters or ¾ of a word**. A two-page resume is about 700 words, which is about **1,000 tokens**. **Input tokens** are what we send (instructions + resume). **Output tokens** are what the model writes back (the JSON). Output costs 4× more, so we keep answers short.
+A token is a small piece of text, about **4 characters or ¾ of a word**. A two-page resume is about 700 words, which is about **1,000 tokens**. **Input tokens** are what we send (instructions + resume). **Output tokens** are what the model writes back (the JSON). Output costs 6× more, so we keep answers short.
 
-### Tokens per AI call (estimated)
+### Tokens per AI call: measured on the real model (1 Dec 2026)
 
 | Call | Input tokens | Output tokens | Cost per call |
 |---|---|---|---|
-| Resume → profile | ~1,400 (300 instructions + ~1,100 resume) | ~250 | $0.00024 |
-| Resume summary → vector | ~150 | — | $0.00002 |
-| JD → criteria | ~900 | ~200 | $0.00017 |
-| Judge one candidate | ~1,600 (instructions + criteria + resume) | ~450 | $0.00034 |
+| Resume → profile + vector | ~510 | ~250 | $0.0005 |
+| JD → criteria | ~600 | ~150 | $0.0004 |
+| Judge one candidate (9 criteria) | ~530 | ~420 | $0.00077 |
 
-Prices used: Flash-Lite $0.10 in / $0.40 out per 1M tokens; embeddings $0.15 per 1M tokens. ₹ at about ₹85 per $.
+The sample resumes are about one page. A real two-page resume roughly doubles the input tokens, adding about $0.00013 per call.
+
+Prices: Flash-Lite $0.25 in / $1.50 out per 1M tokens; embeddings $0.15 per 1M tokens. ₹ at about ₹85 per $.
 
 ### What that means in money
 
-| Action | Cost |
-|---|---|
-| Import 1 resume | ≈ $0.00026 (≈ ₹0.02) |
-| Import 1,000 resumes | ≈ $0.26 (≈ ₹22) |
-| One new search, checking 50 candidates | ≈ $0.017 (≈ ₹1.50) |
-| Same search again, nothing changed | **$0** (all answers reused) |
-| Same search after 5 new resumes arrived | ≈ $0.002 (only the 5 new ones) |
-| One recruiter, 10 new searches a day, 22 days | ≈ $3.70 a month (≈ ₹320) |
+| Action | Measured or worked out | Cost |
+|---|---|---|
+| Import 1 resume | measured | ≈ $0.0005 (≈ ₹0.04) |
+| Import 1,000 resumes | worked out | ≈ $0.50 (≈ ₹42) |
+| One new search, 20 candidates | **measured: 20 calls, 19,063 tokens** | **$0.0153 (≈ ₹1.30)** |
+| One new search, 50 candidates | worked out | ≈ $0.038 (≈ ₹3.30) |
+| Same search again, nothing changed | **measured: 0 AI calls, 0.6 s** | **$0** |
+| Same search after 5 new resumes arrived | worked out | ≈ $0.004 (only the 5 new ones) |
+| One recruiter, 10 new searches of 20 a day, 22 days | worked out | ≈ $3.40 a month (≈ ₹290) |
 
-If a seat sells for, say, ₹2,500 a month, AI costs about 13% of it in a heavy month, less with re-runs. On the free tier it costs nothing until the daily limit.
+If a seat sells for, say, ₹2,500 a month, AI is about 12% of it in a busy month, and less with re-runs. On the free tier it costs nothing until the daily limit.
 
 **How we keep it predictable:**
-1. X (candidates checked per search) is capped at 50.
+1. X (candidates checked per search) is capped at 50; the screen starts at 20.
 2. Every answer is saved and reused.
 3. Each org has a daily limit on AI calls. Past it, new jobs wait until tomorrow and the recruiter is told.
-4. Every call records its real token count, so each search shows its actual cost.
+4. Every call records its real token count, so each search shows its actual cost on screen.
 
-These are estimates. The app shows the real numbers after each search.
-
-> **Say it in one line:** "About ₹1.50 for a new search of 50, nothing for a repeat, and a hard daily cap per company."
+> **Say it in one line:** "About ₹1.30 for a new search of 20, nothing for a repeat, and a hard daily cap per company."
 
 ---
 
@@ -416,7 +423,19 @@ Divided out: 2,000 searches a day × 50 candidates is 100,000 judge calls a day,
 
 ---
 
-## 17. What is not built (on purpose)
+## 17. What testing with the real model found (and fixed)
+
+Running the real model on 63 resumes showed three things the tests with the stand-in AI couldn't:
+
+| Found | Fix |
+|---|---|
+| Correct short quotes like "python" or "aws" were thrown away: the quote check wanted at least 8 characters, so 19 of 54 scores dropped to 0 | A quote is accepted when each piece of it is in the resume as whole words. 8 new tests. After the fix: 0 wrongly rejected. |
+| The model read "we are a fintech product company" as a filter on **candidates**, cutting the pool from 22 to 14 | The prompt now says company type filters only apply when the JD asks for candidates from such companies. The recruiter also sees the live count and can edit. |
+| Saved answers from before the fix would have been reused | Saved answers carry a version number. Changing the prompt or the scoring rules bumps it, so stale answers are never reused. |
+
+The lesson: **test with the real model**. A stand-in proves the plumbing, not the judgement.
+
+## 18. What is not built (on purpose)
 
 | Item | Status |
 |---|---|
@@ -428,7 +447,7 @@ Divided out: 2,000 searches a day × 50 candidates is 100,000 judge calls a day,
 
 ---
 
-## 18. Likely questions, short answers
+## 19. Likely questions, short answers
 
 - **Why not send every resume to the AI?** Cost and time would grow with the library: 5,000 resumes = 5,000 calls per search. Filters + semantic search shrink it to X first.
 - **Why save answers by resume + criteria and not by JD?** Re-running the same role then costs nothing, and only new resumes cost money.
@@ -440,7 +459,7 @@ Divided out: 2,000 searches a day × 50 candidates is 100,000 judge calls a day,
 
 ---
 
-## 19. Glossary
+## 20. Glossary
 
 | Word | Meaning |
 |---|---|

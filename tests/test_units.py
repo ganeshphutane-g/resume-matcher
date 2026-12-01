@@ -97,6 +97,13 @@ def test_criteria_hash_ignores_filters_but_not_requirements():
     assert crit.criteria_hash(a) == crit.criteria_hash(b) != crit.criteria_hash(c)
 
 
+def test_changing_the_answer_version_invalidates_saved_answers(monkeypatch):
+    a = crit.clean({"title": "x", "must_have": ["Python"], "nice_to_have": []})
+    before = crit.criteria_hash(a)
+    monkeypatch.setattr(crit, "ANSWER_VERSION", crit.ANSWER_VERSION + 1)
+    assert crit.criteria_hash(a) != before
+
+
 # ---------- scoring ----------
 ITEMS = [{"id": "c1", "text": "Python", "must": True}, {"id": "c2", "text": "PostgreSQL", "must": True},
          {"id": "c3", "text": "Kafka", "must": True}, {"id": "c4", "text": "Kubernetes", "must": False},
@@ -126,3 +133,19 @@ def test_quotes_must_really_be_in_the_resume():
     assert out["c1"]["score"] == 2 and out["c1"]["verified"]
     assert out["c2"]["score"] == 0 and not out["c2"]["verified"] and "not found" in out["c2"]["reason"]
     assert out["c3"]["score"] == 0
+
+
+# Found with the real model: short skill quotes were wrongly rejected.
+@pytest.mark.parametrize("quote,ok", [
+    ("python", True),                       # short, but really in the resume
+    ("aws", True),
+    ("fastapi, django", True),              # two pieces, each in the resume
+    ("Built Python services", True),
+    ("java", False),                        # not in the resume
+    ("py", False),                          # only part of a word
+    ("python, golang", False),              # one piece missing
+    ("Invented PostgreSQL", False),
+])
+def test_quote_pieces_must_each_be_in_the_resume(quote, ok):
+    text = "SKILLS\nfastapi, docker, python, django, aws\nEXPERIENCE\n- Built Python services on PostgreSQL"
+    assert scoring.quote_found(quote, text) is ok

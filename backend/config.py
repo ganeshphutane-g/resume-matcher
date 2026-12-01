@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     ai_provider: str = "gemini"       # "gemini", or "fake" for tests and offline demos
     gemini_api_key: str = ""
-    llm_model: str = "gemini-2.5-flash-lite"
+    llm_model: str = "gemini-3.1-flash-lite"   # 2.5 Flash-Lite is closed to new API keys
     embed_model: str = "gemini-embedding-001"
     embed_dims: int = 768
 
@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     ai_retry_wait_s: float = 2.0      # first wait when the AI is busy (then 2.5x that), before re-queueing
 
     # USD per 1 million tokens (Gemini paid tier), used to show the cost of each search
-    price_in: float = 0.10
-    price_out: float = 0.40
+    price_in: float = 0.25
+    price_out: float = 1.50
     price_embed: float = 0.15
 
 

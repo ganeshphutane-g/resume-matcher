@@ -9,8 +9,11 @@ def _norm(s: str) -> str:
 
 
 def quote_found(quote: str, text: str) -> bool:
-    q = _norm(quote).strip(" .\"'-")
-    return len(q) >= 8 and q in _norm(text)
+    """Every piece of the quote (split on commas or '...') must appear in the resume as whole words."""
+    body = _norm(text)
+    pieces = [p.strip(" .\"'-:;") for p in re.split(r"\.\.\.|…|,", _norm(quote))]
+    pieces = [p for p in pieces if p]
+    return bool(pieces) and all(re.search(rf"(?<![a-z0-9]){re.escape(p)}(?![a-z0-9])", body) for p in pieces)
 
 
 def apply_evidence(items: list[dict], raw: list[dict], text: str) -> list[dict]:

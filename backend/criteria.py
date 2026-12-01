@@ -6,6 +6,8 @@ from backend.facts import COMPANY_TYPES, city, skill
 from backend.security import sha256
 
 MAX_MUST, MAX_NICE = 8, 6
+# Bump when the judge prompt or the scoring rules change, so saved answers are not reused after the change.
+ANSWER_VERSION = 2
 UNFAIR = re.compile(
     r"\b(male|female|man|woman|men|women|gender|boys?|girls?|young|younger|old|older|age|aged|years old|"
     r"religion|religious|hindu|muslim|christian|sikh|jain|caste|married|unmarried|marital|pregnan\w*|"
@@ -61,7 +63,7 @@ def items(c: dict) -> list[dict]:
 
 def criteria_hash(c: dict) -> str:
     """Fingerprint of what the AI is asked. Filters are not part of it: they change who is searched, not the answer."""
-    return sha256(json.dumps({"must": [skill(t) for t in c["must_have"]],
+    return sha256(json.dumps({"v": ANSWER_VERSION, "must": [skill(t) for t in c["must_have"]],
                               "nice": [skill(t) for t in c["nice_to_have"]]}, sort_keys=True))
 
 
